@@ -238,3 +238,22 @@ describe('LudoRuleset.processAction', () => {
     expect(isLudoSafeTrackPosition(8, 4)).toBe(false);
   });
 });
+
+describe('Ludo seat colours', () => {
+  it('never puts two players in the same corner', () => {
+    const { getLudoSeatColors } = require('../engine/ludoPalette');
+    const { LudoRuleset } = require('../engine/ludo');
+    const seats: string[] = [...getLudoSeatColors(4)];
+    // A colour from another game's palette, a duplicate, and two bots.
+    const state = new LudoRuleset().initialize([
+      { id: 'me', name: 'Me', isBot: false, color: '#566f42' },
+      { id: 'b1', name: 'Bot 1', isBot: true, color: seats[0] },
+      { id: 'b2', name: 'Bot 2', isBot: true, color: seats[0] },
+      { id: 'b3', name: 'Bot 3', isBot: true, color: seats[2] },
+    ], { maxPlayers: 4 }, 1);
+    const colors = state.players.map((p: { color: string }) => p.color.toLowerCase());
+    expect(new Set(colors).size).toBe(4);
+    expect(colors.every((c: string) => seats.map(s => s.toLowerCase()).includes(c))).toBe(true);
+    expect(state.players[1].color).toBe(seats[0]); // a valid first pick is kept
+  });
+});

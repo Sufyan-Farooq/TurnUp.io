@@ -40,6 +40,7 @@ const DEFAULT_SETTINGS: LobbySettings = {
   randomizeOrder: false,
   cardStacking: true,
   cardDoubles: true,
+  turnTimer: 60,
 };
 
 interface ToggleRowProps {
@@ -260,8 +261,15 @@ export const WaitingRoomSidebar: React.FC<WaitingRoomSidebarProps> = ({
 
           <ToggleRow id="private-room" label="Private room" description="Hide this room from the public room browser." checked={settings.privateRoom} disabled={isEditingDisabled} onChange={value => update('privateRoom', value)} />
           <ToggleRow id="allow-bots" label="Fill empty seats with bots" description="Bots occupy open seats when the match starts." checked={settings.allowBots} disabled={isEditingDisabled} onChange={value => update('allowBots', value)} badge={<Badge variant="red">Beta</Badge>} />
-          {room?.gameType === 'MONOPOLY' && <div className="lobby-setting-row">
-            <div className="lobby-setting-copy"><label htmlFor="bot-speed" className="lobby-setting-label">Bot speed</label><p id="bot-speed-description" className="lobby-setting-description">Normal gives you more time to follow decisions. Both speeds wait for pawn movement.</p></div>
+          <div className="lobby-setting-row">
+            <div className="lobby-setting-copy"><label htmlFor="turn-timer" className="lobby-setting-label">Turn timer</label><p id="turn-timer-description" className="lobby-setting-description">Time each player gets to act. When it runs out, the safest move is made for them so the table keeps moving.</p></div>
+            <select id="turn-timer" className="lobby-setting-select" value={settings.turnTimer ?? 60} disabled={isEditingDisabled} aria-describedby="turn-timer-description" onChange={event => update('turnTimer', Number(event.target.value))}>
+              {[30, 60, 90, 120].map(value => <option key={value} value={value}>{value} sec</option>)}
+              <option value={0}>Off</option>
+            </select>
+          </div>
+          {settings.allowBots && <div className="lobby-setting-row">
+            <div className="lobby-setting-copy"><label htmlFor="bot-speed" className="lobby-setting-label">Bot speed</label><p id="bot-speed-description" className="lobby-setting-description">Normal gives you more time to follow decisions. Both speeds wait for moves to finish.</p></div>
             <select id="bot-speed" className="lobby-setting-select" value={settings.botSpeed} disabled={isEditingDisabled} aria-describedby="bot-speed-description" onChange={event => update('botSpeed', event.target.value as 'normal' | 'fast')}>
               <option value="normal">Normal</option><option value="fast">Fast</option>
             </select>

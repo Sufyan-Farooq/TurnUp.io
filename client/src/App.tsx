@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { Socket } from 'socket.io-client';
-import { ChevronDown, ChevronUp, MessageCircle, PanelRightOpen, WifiOff, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Link2, MessageCircle, PanelRightOpen, Users, WifiOff, X } from 'lucide-react';
 
 import { BoardWrapper } from './components/BoardWrapper';
+import { useMediaQuery } from './hooks/useMediaQuery';
+import { TurnCountdown } from './components/TurnCountdown';
 import { Button, useToast } from './components/ui';
 
 import { useAuth } from './hooks/useAuth';
@@ -145,6 +147,8 @@ export default function App() {
   const [authTab, setAuthTab] = useState<AuthTab>('guest');
   const [joinCode, setJoinCode] = useState('');
   const [inLobby, setInLobby] = useState(false);
+  // Phones get native-size layouts for card games instead of a scaled-down table.
+  const isCompactViewport = useMediaQuery('(max-width: 900px)');
   const [, setInGame] = useState(false);
   const [gameLog, setGameLog] = useState<string[]>([]);
   const [isRolling, setIsRolling] = useState(false);
@@ -355,7 +359,17 @@ export default function App() {
     if (!socket) return;
 
     const onPlayerJoined = (data: { player: Player }) => appendLog(`${data.player.name} joined the lobby.`);
-    const onPlayerDisconnected = () => appendLog('Player disconnected. Waiting 30s for recovery...');
+    const onPlayerDisconnected = (data: { playerId: string }) => appendLog(`${getPlayerName(data.playerId)} lost connection. Their seat is held for them.`);
+    const onAutopilot = (data: { playerId: string; on: boolean }) => {
+      if (data.playerId === playerId) return;
+      appendLog(data.on
+        ? `${getPlayerName(data.playerId)} is away, so a bot is playing their seat until they return.`
+        : `${getPlayerName(data.playerId)} took their seat back.`);
+    };
+    const onTurnTimedOut = (data: { playerId: string }) => {
+      if (data.playerId === playerId) showToast("Time's up, so the safest move was made for you.", 'info');
+      else appendLog(`${getPlayerName(data.playerId)} ran out of time.`);
+    };
     const onPlayerReconnected = (data: { playerId: string }) => appendLog(`${getPlayerName(data.playerId)} returned online.`);
     const onHostChanged = () => appendLog('Host privileges migrated.');
     const onSpectatorJoined = (data: { player: { name: string } }) => appendLog(`Spectator ${data.player.name} joined the game.`);
@@ -372,6 +386,8 @@ export default function App() {
     socket.on('player_joined', onPlayerJoined);
     socket.on('player_disconnected', onPlayerDisconnected);
     socket.on('player_reconnected', onPlayerReconnected);
+    socket.on('player_autopilot', onAutopilot);
+    socket.on('turn_timed_out', onTurnTimedOut);
     socket.on('host_changed', onHostChanged);
     socket.on('spectator_joined', onSpectatorJoined);
     socket.on('game_ended', onGameEnded);
@@ -381,12 +397,14 @@ export default function App() {
       socket.off('player_joined', onPlayerJoined);
       socket.off('player_disconnected', onPlayerDisconnected);
       socket.off('player_reconnected', onPlayerReconnected);
+      socket.off('player_autopilot', onAutopilot);
+      socket.off('turn_timed_out', onTurnTimedOut);
       socket.off('host_changed', onHostChanged);
       socket.off('spectator_joined', onSpectatorJoined);
       socket.off('game_ended', onGameEnded);
       socket.off('chat_message', onChatMessage);
     };
-  }, [socket, appendLog, getPlayerName, playerId, isLeftSidebarOpen, isRailChatVisible]);
+  }, [socket, appendLog, getPlayerName, playerId, isLeftSidebarOpen, isRailChatVisible, showToast]);
 
   // ── Seed the log whenever a *new* game begins (start / rematch / resume) ──
   const activeGameId = game.gameState?.gameId;
@@ -547,6 +565,18 @@ export default function App() {
     }
   };
 
+  // Floating chat/panel buttons sit just above the mobile action dock, whatever its height.
+  const [mobileDockEl, setMobileDockEl] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const dock = mobileDockEl;
+    if (!dock || typeof ResizeObserver === 'undefined') return;
+    const sync = () => document.documentElement.style.setProperty('--mobile-dock-h', `${dock.offsetHeight}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [mobileDockEl]);
+
   const handleCopyLink = () => {
     const link = `${window.location.origin}/join/${room?.id || ''}`;
     void navigator.clipboard.writeText(link).then(() => {
@@ -610,6 +640,9 @@ export default function App() {
   };
 
   const handleLeaveGame = () => {
+    // A stray tap on Exit should not throw a player out of a live match.
+    const matchInProgress = !inLobby && !!game.gameState && !game.gameState.winnerId && !roomApi.isSpectator;
+    if (matchInProgress && !window.confirm('Leave this match? You will lose your seat in this game.')) return;
     setIsRightSidebarOpen(false);
     setIsLeftSidebarOpen(false);
     setIsDrawerOpen(false);
@@ -789,10 +822,10 @@ export default function App() {
             onMoveToken={tokenIndex => game.sendGameAction('MOVE_TOKEN', { tokenIndex })}
           />
         );
-      case 'UNO':
-        return (
-          <BoardWrapper>
+      case 'UNO': {
+        const unoTable = (
             <UnoBoard
+              compact={isCompactViewport}
               gameState={gameStateForBoard as unknown as UnoGameStateLike}
               room={room as unknown as UnoRoomLike}
               currentUserId={playerId}
@@ -814,8 +847,11 @@ export default function App() {
                 onError={message => showToast(message, 'warning')}
               />
             </UnoBoard>
-          </BoardWrapper>
         );
+        return isCompactViewport
+          ? <div className="uno-compact-host">{unoTable}</div>
+          : <BoardWrapper>{unoTable}</BoardWrapper>;
+      }
       case 'MONOPOLY':
         return (
           <BoardWrapper>
@@ -841,6 +877,8 @@ export default function App() {
               }}
               recentLogs={gameLog}
               eventUpdate={game.lastUpdate}
+              compact={isCompactViewport}
+              mobileDockTarget={isCompactViewport ? mobileDockEl : null}
             />
           </BoardWrapper>
         );
@@ -867,6 +905,7 @@ export default function App() {
             isMyTurn={isMyTurn}
             isRolling={isRolling}
             currentDiceValue={currentDiceValue}
+            activePlayerName={activePlayer?.name}
             onRollDice={handleRollDice}
           />
         );
@@ -991,7 +1030,8 @@ export default function App() {
               {!inLobby ? (
                 <span className={`hud-turn-pill ${isMyTurn ? 'my-turn' : 'other-turn'}`} role="status" aria-live="polite">
                   <span className="hud-turn-dot" aria-hidden="true" />
-                  {isMyTurn ? 'Your Turn' : `${activePlayer?.name ?? 'Opponent'}'s Turn`}
+                  <span className="hud-turn-label">{isMyTurn ? 'Your Turn' : `${activePlayer?.name ?? 'Opponent'}'s Turn`}</span>
+                  <TurnCountdown timer={game.turnTimer} currentUserId={playerId} />
                 </span>
               ) : (
                 <span className="hud-turn-pill lobby-mode">Lobby</span>
@@ -1031,9 +1071,31 @@ export default function App() {
           </div>
 
           {/* Action zone (Monopoly keeps its controls inside the board's center panel) */}
-          {!isMonopoly && (
-            <div className="game-action-dock game-action-dock--mobile">
-              <Suspense fallback={null}>{renderActionBar()}</Suspense>
+          {isMonopoly && !inLobby && (
+            // Monopoly portals its turn controls in here on phones.
+            <div ref={setMobileDockEl} className="game-action-dock game-action-dock--mobile monopoly-mobile-dock" />
+          )}
+          {(inLobby || !isMonopoly) && (
+            <div ref={setMobileDockEl} className="game-action-dock game-action-dock--mobile">
+              {inLobby ? (
+                <div className="lobby-dock">
+                  <button type="button" className={`lobby-dock__invite ${copiedLink ? 'is-copied' : ''}`} onClick={handleCopyLink}
+                    aria-label={`Copy invite link for room ${room.id}`}>
+                    {copiedLink ? <Check size={18} aria-hidden="true" /> : <Link2 size={18} aria-hidden="true" />}
+                    <span className="lobby-dock__invite-text">
+                      <small>Room {room.id}</small>
+                      <strong>{copiedLink ? 'Invite link copied' : 'Copy invite link'}</strong>
+                    </span>
+                  </button>
+                  <button type="button" className="btn-primary lobby-dock__start" onClick={() => setIsRightSidebarOpen(true)}>
+                    <Users size={16} aria-hidden="true" />
+                    {room.hostId === playerId ? 'Set up & start' : 'Players'}
+                    <span className="lobby-dock__count">{room.players.length}/{maxPlayersSetting}</span>
+                  </button>
+                </div>
+              ) : (
+                <Suspense fallback={null}>{renderActionBar()}</Suspense>
+              )}
             </div>
           )}
         </main>
@@ -1046,7 +1108,7 @@ export default function App() {
           aria-modal={isRightSidebarOpen ? 'true' : undefined}
           aria-label={inLobby ? 'Lobby controls' : 'Game details'}
         >
-          <div className="game-sidebar__mobile-header">
+          <div className={`game-sidebar__mobile-header ${inLobby ? 'is-lobby' : ''}`}>
             <div>
               <strong>{inLobby ? 'Lobby controls' : isMonopoly ? 'Portfolio & trades' : 'Players & activity'}</strong>
               <span>{room.gameType.replace(/_/g, ' ')}</span>

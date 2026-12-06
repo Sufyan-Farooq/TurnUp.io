@@ -37,6 +37,8 @@ export interface LobbySettings {
   randomizeOrder: boolean;
   cardStacking: boolean;
   cardDoubles: boolean;
+  /** Seconds each person gets to act; 0 means no timer. */
+  turnTimer: number;
 }
 
 export type LobbySettingsPatch = Partial<LobbySettings>;

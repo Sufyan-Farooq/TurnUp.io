@@ -52,7 +52,8 @@ const LUDO_TRACK_COORDS: [number, number][] = [
  * chosen color, falling back to player list order for older rooms.
  */
 export const getPlayerBaseIndex = (room: GameRoom | null, gameState: LudoGameState, pId: string): number => {
-  const p = room?.players?.find(x => x.id === pId) || gameState.players?.find(x => x.id === pId);
+  // The game's own seat colours are authoritative; the room list can lag behind.
+  const p = gameState.players?.find(x => x.id === pId) || room?.players?.find(x => x.id === pId);
   const color = p?.color;
   const maxPlayers = gameState.gameSpecificState.maxPlayers ?? room?.lobbySettings?.maxPlayers ?? 4;
   const colors = getPlayerColorPalette(maxPlayers);

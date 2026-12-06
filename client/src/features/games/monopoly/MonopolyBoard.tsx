@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRight, Lock, Palmtree, Siren, Home, Building2, Unlock } from 'lucide-react';
 import { MONOPOLY_BOARD, colorGroupMap, getMonopolySpaceGridCoords, getMonopolyCoords, getSpaceSide, getMonopolySpaceIcon, AVATAR_COLORS } from './boardData';
 import { getPlayerInitial } from '../../../theme/playerIdentity';
@@ -12,6 +13,7 @@ import type { MonopolyGameState, MonopolyRoom } from './types';
 import './monopoly.css';
 import type { GameStateUpdate } from '../../../types/game';
 import { MonopolyAnnouncements } from './MonopolyAnnouncements';
+import { useCashDeltas, formatCashDelta } from './useCashDeltas';
 
 export interface MonopolyBoardProps {
   gameState: MonopolyGameState;
@@ -33,6 +35,10 @@ export interface MonopolyBoardProps {
   /** Optional trailing game-log lines shown under the dice in the center panel. */
   recentLogs?: string[];
   eventUpdate?: GameStateUpdate | null;
+  /** Phone layout: overlays open full-screen instead of inside the scaled board. */
+  compact?: boolean;
+  /** Phone layout: where the turn controls render, at native size, below the board. */
+  mobileDockTarget?: HTMLElement | null;
 }
 
 const getSolidColor = (c: string, fallback: string): string => {
@@ -49,6 +55,7 @@ const EMPTY_POSITIONS: Record<string, number> = {};
 const EMPTY_JAIL: Record<string, boolean> = {};
 const EMPTY_PROPERTIES: Record<number, any> = {};
 const EMPTY_BANKRUPT: Record<string, boolean> = {};
+const EMPTY_CASH: Record<string, number> = {};
 
 /**
  * The 48-space Monopoly board: grid of spaces + player tokens + the center
@@ -73,9 +80,13 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   onBid,
   onFold,
   onOpenTradeWith,
-  recentLogs = [], eventUpdate
+  recentLogs = [], eventUpdate,
+  compact = false,
+  mobileDockTarget = null,
 }) => {
   const [selectedSpaceIndex, setSelectedSpaceIndex] = useState<number | null>(null);
+  const cashByPlayer = gameState.gameSpecificState?.cash || EMPTY_CASH;
+  const cashDeltas = useCashDeltas(cashByPlayer);
   const [hoveredPlayerId, setHoveredPlayerId] = useState<string | null>(null);
   const lastRoll = gameState.gameSpecificState?.lastRoll;
   const { isRolling, diceValues, triggerRoll } = useRollAnimation(onRollDice, gameState.historyLength ?? 0, lastRoll);
@@ -213,31 +224,8 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
     sharedCoords[pos].push(pId);
   });
 
-  return (
-    <div className="monopoly-board-grid">
-      {/* Center Area */}
-      <div className="monopoly-center-panel" style={{ position: 'relative' }}>
-        {selectedSpaceIndex !== null && (
-          <PropertyDetailModal
-            spaceIndex={selectedSpaceIndex}
-            gameState={gameState}
-            room={room}
-            currentUserId={currentUserId}
-            onClose={() => setSelectedSpaceIndex(null)}
-            onMortgage={onMortgage}
-            onUnmortgage={onUnmortgage}
-            onSellProperty={onSellProperty}
-            onBuildHouse={onBuildHouse}
-            onSellHouse={onSellHouse}
-            onOpenTradeWith={onOpenTradeWith}
-          />
-        )}
-
-        <AuctionOverlay gameState={gameState} room={room} currentUserId={currentUserId} onBid={onBid} onFold={onFold} />
-
-        <div className="monopoly-center-content">
-          <h1 className="monopoly-title">Mr. Worldwide</h1>
-          <MonopolyAnnouncements update={eventUpdate} room={room} />
+  const turnControls = (
+        <>
           <div className={`monopoly-turn-status${isMyTurn ? ' is-mine' : ''}`} role="status" aria-live="polite">
             {isMyTurn ? 'Your move' : `${activePlayerName} is making a move`}
           </div>
@@ -247,14 +235,14 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
               value={isRolling ? diceValues[0] : (lastRoll?.[0] || diceValues[0] || 3)}
               fallbackValue={3}
               rolling={isRolling}
-              size={120}
+              size={compact ? 46 : 120}
               onClick={isMyTurn && !isRolling && !isPawnMoving && (subState === 'WAITING_FOR_ROLL' || subState === 'WAITING_FOR_JAIL_DECISION') ? triggerRoll : undefined}
             />
             <DiceDisplay
               value={isRolling ? diceValues[1] : (lastRoll?.[1] || diceValues[1] || 4)}
               fallbackValue={4}
               rolling={isRolling}
-              size={120}
+              size={compact ? 46 : 120}
               onClick={isMyTurn && !isRolling && !isPawnMoving && (subState === 'WAITING_FOR_ROLL' || subState === 'WAITING_FOR_JAIL_DECISION') ? triggerRoll : undefined}
             />
           </div>
@@ -313,6 +301,76 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
               </div>
             )}
           </div>
+        </>
+  );
+  const overlays = (
+      <>
+        {selectedSpaceIndex !== null && (
+          <PropertyDetailModal
+            spaceIndex={selectedSpaceIndex}
+            gameState={gameState}
+            room={room}
+            currentUserId={currentUserId}
+            onClose={() => setSelectedSpaceIndex(null)}
+            onMortgage={onMortgage}
+            onUnmortgage={onUnmortgage}
+            onSellProperty={onSellProperty}
+            onBuildHouse={onBuildHouse}
+            onSellHouse={onSellHouse}
+            onOpenTradeWith={onOpenTradeWith}
+          />
+        )}
+
+        <AuctionOverlay gameState={gameState} room={room} currentUserId={currentUserId} onBid={onBid} onFold={onFold} />
+      </>
+  );
+  // On phones the board is scaled down to fit, so the turn controls move to the
+  // native-size dock below it and property/auction panels open full-screen.
+  const playerStrip = (
+    <ul className="monopoly-player-strip" aria-label="Players and cash">
+      {room.players.map((player, index) => {
+        const color = getSolidColor(getAppearanceColor(player.color, index), TOKEN_COLORS[index % TOKEN_COLORS.length]);
+        const isOut = !!bankrupt[player.id];
+        return (
+          <li key={player.id}
+            className={`${player.id === gameState.activePlayerId ? 'is-active' : ''} ${player.id === currentUserId ? 'is-me' : ''} ${isOut ? 'is-out' : ''}`}
+            style={{ '--chip-color': color } as React.CSSProperties}>
+            <span className="monopoly-player-strip__dot" aria-hidden="true" />
+            <span className="monopoly-player-strip__name">{player.id === currentUserId ? 'You' : player.name}</span>
+            <strong>{isOut ? 'Out' : `$${(cashByPlayer[player.id] ?? 0).toLocaleString()}`}</strong>
+            {!isOut && cashDeltas[player.id] !== undefined && (
+              <span key={`${player.id}-${cashByPlayer[player.id]}`} className={`monopoly-cash-delta ${cashDeltas[player.id] > 0 ? 'is-gain' : 'is-loss'}`} aria-hidden="true">
+                {formatCashDelta(cashDeltas[player.id])}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const turnControlsInline = compact && mobileDockTarget
+    ? createPortal(<div className="monopoly-turn-controls monopoly-turn-controls--dock">
+        {playerStrip}
+        {recentLogs.length > 0 && (
+          <p className="monopoly-dock-log" aria-live="polite">{recentLogs[recentLogs.length - 1].replace(/^MONOPOLY:\s*/i, '')}</p>
+        )}
+        {turnControls}
+      </div>, mobileDockTarget)
+    : turnControls;
+  const overlaysInline = compact
+    ? createPortal(<div className="monopoly-mobile-layer">{overlays}</div>, document.body)
+    : overlays;
+
+  return (
+    <div className="monopoly-board-grid">
+      {/* Center Area */}
+      <div className="monopoly-center-panel" style={{ position: 'relative' }}>
+        {overlaysInline}
+
+        <div className="monopoly-center-content">
+          <h1 className="monopoly-title">Mr. Worldwide</h1>
+          <MonopolyAnnouncements update={eventUpdate} room={room} />
+          {turnControlsInline}
 
           {recentLogs.length > 0 && (
             <div className="monopoly-log" aria-live="polite" aria-label="Recent game activity">

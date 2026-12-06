@@ -1991,7 +1991,7 @@ input:disabled + .slider { opacity: 0.5; cursor: not-allowed; }
     display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 16px;
     min-height: 68px; padding: 10px 12px 10px 18px;
     border-bottom: 1px solid rgba(var(--game-accent-rgb), 0.18);
-    background: rgba(18, 10, 43, 0.98);
+    background: #102330;
   }
   .game-sidebar__mobile-header div { display: grid; gap: 3px; min-width: 0; }
   .game-sidebar__mobile-header strong { overflow: hidden; color: var(--cloud); font: 700 15px/1.15 'Fredoka', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
@@ -2246,7 +2246,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .landing-screen__piece--two { top: 22%; right: 21%; background: #d9b258; }
 .landing-screen__piece--three { bottom: 19%; left: 25%; background: #71a5cd; }
 .landing-screen__piece--four { bottom: 18%; right: 25%; background: #6dab8a; }
-.landing-screen__entry { display: grid; place-items: center; width: 100%; min-width: 0; }
+.landing-screen__entry { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 100%; min-width: 0; }
+.landing-card--home { width: 100%; max-width: 480px; padding: 36px 32px; text-align: center; }
 .landing-screen .landing-card {
   width: min(100%, 470px); max-width: 470px; border: 1px solid rgba(245, 230, 196, .2);
   border-radius: 16px; background: #142633; box-shadow: 0 22px 60px rgba(0,0,0,.32);
@@ -2263,6 +2264,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Monopoly's growing lists share the full rail instead of competing for height. */
 .game-sidebar--monopoly .room-rail__primary,
 .game-sidebar--monopoly .room-rail__secondary {
+  /* Also on phones, where the general rail hides chat: Monopoly's drawer has its own Chat tab. */
+  display: flex;
   flex: 1 1 0;
   min-height: 0;
   max-height: none;
@@ -2302,7 +2305,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .victory-overlay { inset: 52px 0 76px 0; }
 }
 @media (max-width: 940px) {
-  .landing-screen__hero { grid-template-columns: 1fr; gap: 32px; padding: 28px 20px 40px; }
+  .landing-screen__hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 28px 20px 40px; }
   .landing-screen__intro { width: min(100%, 700px); margin: auto; }
   .landing-screen__intro h1 { margin: 28px 0 12px; font-size: clamp(42px, 9vw, 66px); }
   .landing-screen__table { display: none; }
@@ -3325,3 +3328,92 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
 }
 
+
+@media (max-width: 520px) {
+  .landing-card--home { padding: 22px 16px; }
+  .landing-user-badge-card { flex-wrap: wrap; }
+  .landing-user-info { min-width: 9rem; }
+  .landing-user-actions { margin-left: auto; }
+}
+
+/* Board viewport: fitted by default, optional zoom on phones. */
+.board-stage-frame { position: relative; width: 100%; height: 100%; }
+.board-stage:not(.is-zoomed) { overflow: hidden; touch-action: manipulation; }
+.board-zoom-toggle {
+  position: absolute; top: 10px; right: 10px; z-index: 6;
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border: 1px solid rgba(244, 240, 231, .2); border-radius: 9px;
+  background: rgba(13, 25, 37, .86); color: var(--cloud); cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
+}
+.board-zoom-toggle[aria-pressed="true"] { background: var(--gold); color: var(--ink); border-color: transparent; }
+.board-zoom-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* Mobile lobby dock: invite link and a clear path to start. */
+.lobby-dock { display: flex; align-items: stretch; gap: 8px; width: 100%; }
+.lobby-dock__invite {
+  display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; min-height: 52px;
+  padding: 8px 12px; border: 1px dashed rgba(240, 188, 100, .45); border-radius: 12px;
+  background: rgba(240, 188, 100, .06); color: var(--gold); cursor: pointer; text-align: left;
+}
+.lobby-dock__invite.is-copied { border-style: solid; border-color: #3fbf7f; color: #3fbf7f; }
+.lobby-dock__invite-text { display: grid; min-width: 0; }
+.lobby-dock__invite-text small { color: var(--cloud-dim); font: 700 11px/1.3 'Space Mono', monospace; letter-spacing: .04em; }
+.lobby-dock__invite-text strong { overflow: hidden; color: var(--cloud); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-dock__start {
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; min-height: 52px;
+  padding: 0 14px; border-radius: 12px; font-size: 14px; white-space: nowrap;
+}
+.lobby-dock__count { padding: 2px 6px; border-radius: 6px; background: rgba(13, 25, 37, .18); font: 700 11px/1.2 'Space Mono', monospace; }
+
+@media (max-width: 1100px) {
+  /* Keep the floating chat/panel buttons clear of the action dock. */
+  .chat-toggle-btn,
+  .game-sidebar-toggle {
+    bottom: calc(var(--mobile-dock-h, 96px) + 12px) !important;
+    width: 46px; height: 46px;
+  }
+  .game-action-dock--mobile { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 900px) {
+  /* The lobby panel brings its own titled header with a close button. */
+  .game-sidebar__mobile-header.is-lobby { display: none; }
+}
+@media (max-width: 380px) {
+  .lobby-dock__start { padding: 0 10px; font-size: 13px; }
+  .lobby-dock__invite { gap: 8px; padding: 8px 10px; }
+}
+@media (max-width: 480px) {
+  /* Phone drawers use the full width so names and controls are not squeezed. */
+  #desktop-sidebar.open { width: 100vw !important; }
+  .left-sidebar--mobile { width: 100vw; }
+}
+@media (max-width: 480px) {
+  /* Narrow HUD: the turn status matters more than the game name. */
+  .hud-bar { gap: 8px; }
+  .hud-identity { flex: 0 0 auto; min-width: 0; }
+  .hud-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; gap: 6px; }
+  .game-shell:not(:has(.lobby-dock)) .hud-game-badge { display: none; }
+  .hud-turn-pill { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hud-log-trigger { flex: 0 0 auto; min-height: 36px; padding: 0 10px; }
+}
+
+.lobby-dock__invite:focus-visible, .lobby-dock__start:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+/* Turn clock inside the turn pill. */
+.hud-turn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-countdown { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.turn-countdown__value { min-width: 2.4ch; font-size: .86em; font-weight: 700; text-align: right; opacity: .85; }
+.turn-countdown__track { position: relative; width: 34px; height: 4px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .14); }
+.turn-countdown__fill { position: absolute; inset: 0; border-radius: inherit; background: currentColor; transform-origin: left center; transition: transform .25s linear; }
+.turn-countdown.is-urgent { color: #ff9b8f; }
+.turn-countdown.is-urgent.is-mine .turn-countdown__value { animation: turnUrgent 1s ease-in-out infinite; opacity: 1; }
+@keyframes turnUrgent { 50% { opacity: .45; } }
+@media (max-width: 640px) {
+  .hud-turn-pill { max-width: 172px; }
+  .turn-countdown__track { width: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-countdown__fill { transition: none; }
+  .turn-countdown.is-urgent.is-mine .turn-countdown__value { animation: none; }
+}

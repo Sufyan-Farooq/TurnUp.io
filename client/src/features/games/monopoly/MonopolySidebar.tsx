@@ -7,6 +7,7 @@ import './monopoly.css';
 import { getPlayerInitial } from '../../../theme/playerIdentity';
 import { getAppearanceColor } from '../../../theme/playerColors';
 import { groupPortfolio, buildingBlockReason } from './portfolio';
+import { useCashDeltas, formatCashDelta } from './useCashDeltas';
 
 export interface MonopolySidebarProps {
   view: 'players' | 'properties';
@@ -34,6 +35,7 @@ export const MonopolySidebar: React.FC<MonopolySidebarProps> = ({
   const bankrupt = gameState.gameSpecificState.bankrupt || {};
   const mortgageEnabled = gameState.gameSpecificState?.config?.mortgage !== false;
   const currentUserCash = cash[currentUserId] ?? 0;
+  const cashDeltas = useCashDeltas(cash);
   const myOwnedProperties = Object.entries(properties)
     .map(([idx, prop]) => ({ index: parseInt(idx, 10), prop }))
     .filter(item => item.prop.ownerId === currentUserId);
@@ -87,7 +89,14 @@ export const MonopolySidebar: React.FC<MonopolySidebarProps> = ({
                     <Handshake size={13} /><span>Trade</span>
                   </button>
                 )}
-                <span className={`monopoly-balance${playerCash < 0 ? ' is-negative' : ''}`}>${playerCash.toLocaleString()}</span>
+                <span className={`monopoly-balance${playerCash < 0 ? ' is-negative' : ''}`}>
+                  ${playerCash.toLocaleString()}
+                  {cashDeltas[player.id] !== undefined && (
+                    <span key={`${player.id}-${playerCash}`} className={`monopoly-cash-delta ${cashDeltas[player.id] > 0 ? 'is-gain' : 'is-loss'}`} aria-hidden="true">
+                      {formatCashDelta(cashDeltas[player.id])}
+                    </span>
+                  )}
+                </span>
               </div>
             </article>
           );

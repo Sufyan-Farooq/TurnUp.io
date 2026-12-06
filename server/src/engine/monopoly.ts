@@ -341,6 +341,23 @@ export class MonopolyRuleset implements IGameRuleset<MonopolyState> {
 
   public processAction(currentState: MonopolyState, action: GameAction): ActionResult<MonopolyState> {
     const result = this.applyAction(currentState, action);
+    // A later step (e.g. resolving the landing after a forced jail payout) must
+    // never hide a negative balance: the player has to raise cash or go bankrupt.
+    const settled = result.newState;
+    if (result.isValid && settled && settled.status === 'ACTIVE' &&
+        ['WAITING_FOR_TURN_END', 'WAITING_FOR_BUY_OR_PASS', 'WAITING_FOR_ROLL'].includes(settled.subState) &&
+        (settled.gameSpecificState.cash[settled.activePlayerId] ?? 0) < 0 &&
+        !settled.gameSpecificState.bankrupt[settled.activePlayerId]) {
+      result.newState = {
+        ...settled,
+        subState: 'DEBT_OR_BANKRUPT',
+        gameSpecificState: {
+          ...settled.gameSpecificState,
+          debtOwedTo: settled.gameSpecificState.debtOwedTo ?? 'bank',
+          debtAmount: settled.gameSpecificState.debtAmount || -settled.gameSpecificState.cash[settled.activePlayerId],
+        },
+      };
+    }
     const next = result.newState;
     // Resolve landing decisions first (purchase, auction, debt), then offer the
     // extra roll directly. Jail doubles and the third consecutive double do not qualify.

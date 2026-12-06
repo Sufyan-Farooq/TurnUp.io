@@ -36,7 +36,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const isGuest = currentUser.role === 'GUEST';
 
   return (
-    <div className="landing-card" style={{ padding: '36px 32px', maxWidth: '480px', width: '100%', textAlign: 'center' }}>
+    <div className="landing-card landing-card--home">
       {/* Brand Header */}
       <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'center' }}>
         <TurnUpLogo size={42} variant="full" />

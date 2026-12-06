@@ -792,7 +792,10 @@ export const TradeModal: React.FC<TradeModalProps> = ({
     setRequestProperties(prev => (prev.includes(idx) ? prev.filter(x => x !== idx) : [...prev, idx]));
   };
 
+  const isEmptyDeal = offerCash === 0 && requestCash === 0 && offerProperties.length === 0 && requestProperties.length === 0;
+
   const handleSendOffer = () => {
+    if (isEmptyDeal) return;
     if (offerCash > myCash) {
       setValidationError('You cannot offer more cash than you currently have.');
       return;
@@ -844,82 +847,40 @@ export const TradeModal: React.FC<TradeModalProps> = ({
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', margin: '14px 0' }}>
-          {/* Give block */}
-          <div style={{ padding: '12px', background: 'rgba(56,176,0,0.03)', border: '1px solid rgba(56,176,0,0.15)', borderRadius: '8px' }}>
-            <h4 style={{ margin: '0 0 10px 0', color: 'var(--accent-green)', fontSize: '13px', fontWeight: 'bold', textTransform: 'uppercase' }}>
-              You Give
-            </h4>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-              <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Cash (Max: ${myCash})</label>
-              <input
-                type="number"
-                min={0}
-                max={myCash}
-                value={offerCash}
-                onChange={e => setOfferCash(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                style={{ background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Properties</label>
-              <div style={{ maxHeight: '120px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {myTradeableProps.length === 0 ? (
-                  <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No eligible properties</span>
-                ) : (
-                  myTradeableProps.map(p => (
-                    <label key={p.index} style={{ fontSize: '12px', color: '#fff', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={offerProperties.includes(p.index)} onChange={() => toggleOfferProperty(p.index)} />
-                      {p.name}
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Receive block */}
-          <div style={{ padding: '12px', background: 'rgba(217,4,41,0.03)', border: '1px solid rgba(217,4,41,0.15)', borderRadius: '8px' }}>
-            <h4 style={{ margin: '0 0 10px 0', color: 'var(--accent-pink)', fontSize: '13px', fontWeight: 'bold', textTransform: 'uppercase' }}>
-              You Receive
-            </h4>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-              <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Cash (Max: ${targetCash})</label>
-              <input
-                type="number"
-                min={0}
-                max={targetCash}
-                value={requestCash}
-                onChange={e => setRequestCash(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                style={{ background: 'var(--bg-input)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Properties</label>
-              <div style={{ maxHeight: '120px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {targetTradeableProps.length === 0 ? (
-                  <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No eligible properties</span>
-                ) : (
-                  targetTradeableProps.map(p => (
-                    <label key={p.index} style={{ fontSize: '12px', color: '#fff', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={requestProperties.includes(p.index)} onChange={() => toggleRequestProperty(p.index)} />
-                      {p.name}
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
+        <div className="trade-builder-sides">
+          <TradeSideEditor
+            tone="give"
+            title="You give"
+            cashLimit={myCash}
+            cash={offerCash}
+            onCash={setOfferCash}
+            deeds={myTradeableProps}
+            selected={offerProperties}
+            onToggle={toggleOfferProperty}
+          />
+          <TradeSideEditor
+            tone="get"
+            title={`${targetPlayer.name} gives`}
+            cashLimit={targetCash}
+            cash={requestCash}
+            onCash={setRequestCash}
+            deeds={targetTradeableProps}
+            selected={requestProperties}
+            onToggle={toggleRequestProperty}
+          />
         </div>
+
+        <p className="trade-builder-summary" aria-live="polite">
+          {isEmptyDeal
+            ? 'Pick cash or deeds on either side to build a deal.'
+            : <>You give <strong>{describeSide(offerCash, offerProperties.length)}</strong> and get <strong>{describeSide(requestCash, requestProperties.length)}</strong>. Offers expire after 45 seconds.</>}
+        </p>
 
         <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
           <button
             type="button"
             onClick={handleSendOffer}
+            disabled={isEmptyDeal}
             className="btn-primary"
             style={{ flex: 1.5, padding: '10px', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
           >
@@ -931,6 +892,77 @@ export const TradeModal: React.FC<TradeModalProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+const describeSide = (cash: number, deeds: number) => {
+  const parts = [];
+  if (cash > 0) parts.push(`$${cash.toLocaleString()}`);
+  if (deeds > 0) parts.push(`${deeds} deed${deeds === 1 ? '' : 's'}`);
+  return parts.length ? parts.join(' + ') : 'nothing';
+};
+
+interface TradeSideEditorProps {
+  tone: 'give' | 'get';
+  title: string;
+  cashLimit: number;
+  cash: number;
+  onCash: (cash: number) => void;
+  deeds: { index: number; name: string }[];
+  selected: number[];
+  onToggle: (index: number) => void;
+}
+
+/** One half of a deal: a cash amount with quick steps, and tappable deeds. */
+const TradeSideEditor: React.FC<TradeSideEditorProps> = ({ tone, title, cashLimit, cash, onCash, deeds, selected, onToggle }) => {
+  const clamp = (value: number) => Math.min(cashLimit, Math.max(0, Math.round(value)));
+  return (
+    <section className={`trade-side trade-side--${tone}`} aria-label={title}>
+      <header className="trade-side__header">
+        <h4>{title}</h4>
+        <span>${cashLimit.toLocaleString()} available</span>
+      </header>
+      <label className="trade-side__cash">
+        <span className="trade-side__currency" aria-hidden="true">$</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={cashLimit}
+          value={cash || ''}
+          placeholder="0"
+          aria-label={`${title}: cash`}
+          onChange={event => onCash(clamp(parseInt(event.target.value, 10) || 0))}
+        />
+      </label>
+      <div className="trade-side__steps">
+        {[50, 100, 250].map(step => (
+          <button key={step} type="button" onClick={() => onCash(clamp(cash + step))} disabled={cash >= cashLimit}>+{step}</button>
+        ))}
+        <button type="button" onClick={() => onCash(0)} disabled={cash === 0}>Clear</button>
+      </div>
+      {deeds.length === 0 ? (
+        <p className="trade-side__empty">No deeds that can be traded right now.</p>
+      ) : (
+        <ul className="trade-side__deeds">
+          {deeds.map(deed => {
+            const space = MONOPOLY_BOARD[deed.index];
+            const color = space?.group ? colorGroupMap[space.group] ?? '#e2af61' : '#e2af61';
+            const isSelected = selected.includes(deed.index);
+            return (
+              <li key={deed.index}>
+                <button type="button" className={`trade-deed${isSelected ? ' is-selected' : ''}`} aria-pressed={isSelected} onClick={() => onToggle(deed.index)} style={{ ['--deed-color' as string]: color }}>
+                  <span className="trade-deed__band" aria-hidden="true" />
+                  <span className="trade-deed__name">{deed.name}</span>
+                  {space?.price ? <span className="trade-deed__price">${space.price}</span> : null}
+                  <span className="trade-deed__check" aria-hidden="true">{isSelected ? <Check size={13} /> : null}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 };
 

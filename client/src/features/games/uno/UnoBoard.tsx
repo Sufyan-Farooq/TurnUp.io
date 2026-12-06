@@ -18,6 +18,8 @@ export interface UnoBoardProps {
   voteKickState?: VoteKickState | null;
   voteKickCountdown?: number;
   onOpenVoteKickPanel?: () => void;
+  /** Phone layout: stacked, native-size table instead of a scaled 1000px canvas. */
+  compact?: boolean;
 }
 
 const getUnoCardCornerText = (value: string): string => {
@@ -80,6 +82,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   voteKickState,
   voteKickCountdown,
   onOpenVoteKickPanel,
+  compact = false,
 }) => {
   const hands = gameState.gameSpecificState.hands || {};
   const otherPlayers = room.players?.filter(player => player.id !== currentUserId) || [];
@@ -99,7 +102,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   const visibleLogs = recentLogs.filter(line => line.startsWith('UNO:') || line.startsWith('Uno Started!')).slice(-3);
 
   return (
-    <section className={`uno-table uno-table--${currentColor} ${pendingDraw > 0 ? 'has-penalty' : ''}`} aria-label="UNO game table" aria-describedby="uno-turn-status">
+    <section className={`uno-table uno-table--${currentColor} ${pendingDraw > 0 ? 'has-penalty' : ''} ${compact ? 'uno-table--compact' : ''}`} aria-label="UNO game table" aria-describedby="uno-turn-status">
       <div className="uno-table-texture" aria-hidden="true" />
 
       <header className="uno-table-status" id="uno-turn-status" aria-live="polite">

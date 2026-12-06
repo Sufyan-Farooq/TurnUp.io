@@ -7,10 +7,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { IPlayer, GameAction, GameState } from './engine/interfaces';
 import { SnakesLaddersRuleset } from './engine/snakesLadders';
 import { LudoRuleset } from './engine/ludo';
-import { getLudoSeatColors } from './engine/ludoPalette';
+import { assignLudoSeatColors, getLudoSeatColors } from './engine/ludoPalette';
 import { UnoRuleset } from './engine/uno';
 import { MonopolyRuleset, type MonopolyState } from './engine/monopoly';
-import { chooseMonopolyBotAction, getMonopolyBotActor, getMonopolyBotDelay } from './engine/monopolyBot';
+import { botChatterFor, botReplyTo, chooseBotAction, fallbackAction, getBotActor, getBotDelay } from './engine/bots';
 import { GameEngineManager } from './engine/interfaces';
 import { prisma } from './db';
 import { hashPassword, verifyPassword, generateToken, verifyToken } from './services/auth';
@@ -46,6 +46,8 @@ interface GameRoom {
   voteKick?: VoteKickSession;
   bannedPlayerIds: Set<string>; // Players kicked via vote — cannot rejoin this session
   endedAt?: number; // Timestamp (ms) when the room's status transitioned to ENDED, for lifecycle sweep
+  timerProgress?: number; // Last historyLength that counted as the game moving on, for the turn timer
+  autopilot?: Set<string>; // Disconnected players whose seat bots are playing until they return
 }
 
 // CORS allow-list configuration. Falls back to the Vite dev server origin if unset,
@@ -81,8 +83,6 @@ let isShuttingDown = false;
 
 // Shared state
 const rooms: Record<string, GameRoom> = {};
-const BOT_ACTION_DELAY_MIN_MS = 1300;
-const BOT_ACTION_DELAY_VARIANCE_MS = 600;
 const playerToRoom: Record<string, string> = {}; // playerId -> roomId
 const disconnectTimers: Record<string, NodeJS.Timeout> = {};
 
@@ -744,7 +744,10 @@ io.on('connection', (socket: Socket) => {
     });
 
     // Notify others
-    if (player) socket.to(roomId).emit('player_reconnected', { playerId });
+    if (player) {
+      socket.to(roomId).emit('player_reconnected', { playerId });
+      setAutopilot(room, playerId, false);
+    }
     console.log(`${spectator ? 'Spectator' : 'Player'} ${session.name} (${playerId}) reconnected to room ${roomId}`);
   });
 
@@ -847,6 +850,11 @@ io.on('connection', (socket: Socket) => {
       socket.data.roomId = roomId;
       socket.join(roomId);
       playerToRoom[playerId] = roomId;
+      if (existingPlayer) {
+        socket.to(roomId).emit('player_reconnected', { playerId });
+        // Defer so the client has the join response before the seat changes hands.
+        setImmediate(() => setAutopilot(room, playerId, false));
+      }
       return callback({
         success: true,
         token,
@@ -1006,7 +1014,9 @@ io.on('connection', (socket: Socket) => {
 
       if (room.lobbySettings?.allowBots && currentPlayersCount < maxPlayersLimit) {
         const botsNeeded = maxPlayersLimit - currentPlayersCount;
-        const botNames = ['Bot Alpha', 'Bot Beta', 'Bot Gamma', 'Bot Delta', 'Bot Epsilon', 'Bot Zeta', 'Bot Theta', 'Bot Iota'];
+        // Friendly names, always prefixed so nobody mistakes a bot for a person.
+        const botNames = ['Bot Maya', 'Bot Leo', 'Bot Priya', 'Bot Kenji', 'Bot Sofia', 'Bot Omar', 'Bot Zara', 'Bot Theo', 'Bot Ines', 'Bot Ravi', 'Bot Noor', 'Bot Felix']
+          .map(name => ({ name, sort: Math.random() })).sort((a, b) => a.sort - b.sort).map(entry => entry.name);
         let colors = [
           '#566f42', '#826536', '#8f5b41', '#8b464e',
           '#426c95', '#536880', '#36716c', '#406e5b',
@@ -1039,6 +1049,11 @@ io.on('connection', (socket: Socket) => {
             handshakeToken: 'bot-token'
           });
         }
+      }
+
+      if (room.gameType === 'LUDO') {
+        // Keep the room's colours in step with the seats the board will draw.
+        room.players = assignLudoSeatColors(room.players, maxPlayersLimit);
       }
 
       const enginePlayers: IPlayer[] = room.players.map(p => ({
@@ -1093,6 +1108,7 @@ io.on('connection', (socket: Socket) => {
     const updatedState = room.engineManager.getCurrentState();
 
     emitAuditedGameStateUpdate(room, result.events);
+    emitBotChatter(room, updatedState, result.events);
 
     // Check if the game is now over
     if (updatedState.status === 'GAME_OVER') {
@@ -1142,6 +1158,19 @@ io.on('connection', (socket: Socket) => {
       text,
       timestamp: Date.now()
     });
+
+    // Bots at the table occasionally answer, a beat later, like a person typing.
+    if (!playerId.startsWith('bot-')) {
+      const reply = botReplyTo(text, room.players.filter(p => p.id.startsWith('bot-')));
+      const bot = reply && room.players.find(p => p.id === reply.botId);
+      if (reply && bot) {
+        const timer = setTimeout(() => {
+          if (!rooms[roomId]) return;
+          io.to(roomId).emit('chat_message', { playerId: bot.id, senderName: bot.name, text: reply.text, timestamp: Date.now() });
+        }, 1400 + Math.random() * 2200);
+        timer.unref?.();
+      }
+    }
     callback?.({ success: true });
   });
 
@@ -1443,9 +1472,21 @@ io.on('connection', (socket: Socket) => {
 
       console.log(`Player ${player.name} (${playerId}) disconnected from ${room.status}. Starting ${graceWindowMs / 1000}s grace period.`);
 
-      disconnectTimers[playerId] = setTimeout(() => {
-        handlePermanentLeave(roomId, playerId);
-      }, graceWindowMs);
+      if (room.status === 'PLAYING') {
+        // Phones drop sockets whenever the screen locks or the tab is backgrounded.
+        // Keep the seat: after a short wait, bots play it safely until the player returns.
+        disconnectTimers[playerId] = setTimeout(() => {
+          const freshRoom = rooms[roomId];
+          const seat = freshRoom?.players.find(p => p.id === playerId);
+          if (!freshRoom || !seat || seat.connected || freshRoom.status !== 'PLAYING') return;
+          setAutopilot(freshRoom, playerId, true);
+          disconnectTimers[playerId] = setTimeout(() => handlePermanentLeave(roomId, playerId), ABANDONED_SEAT_MS);
+        }, AUTOPILOT_AFTER_MS);
+      } else {
+        disconnectTimers[playerId] = setTimeout(() => {
+          handlePermanentLeave(roomId, playerId);
+        }, graceWindowMs);
+      }
     } else if (spectator) {
       spectator.connected = false;
       disconnectTimers[playerId] = setTimeout(() => {
@@ -1476,6 +1517,8 @@ io.on('connection', (socket: Socket) => {
     room.status = 'LOBBY';
     room.endedAt = undefined;
     room.engineManager = null;
+    room.autopilot = undefined;
+    clearRoomTimers(roomId);
     room.seed = Math.floor(Math.random() * 1000000000);
     room.players.forEach(p => {
       p.ready = (p.id === room.hostId); // host remains ready, others reset
@@ -1552,6 +1595,7 @@ function handlePermanentLeave(roomId: string, playerId: string) {
   room.players = room.players.filter(p => p.id !== playerId);
   delete playerToRoom[playerId];
   delete disconnectTimers[playerId];
+  room.autopilot?.delete(playerId);
 
   console.log(`Player ${name} permanently left room ${roomId}.`);
 
@@ -1608,204 +1652,87 @@ function runBotTurnIfActive(roomId: string) {
   const room = rooms[roomId];
   if (!room || room.status !== 'PLAYING' || !room.engineManager) return;
 
-  const state = room.engineManager.getCurrentState();
+  // Nobody is watching: pause rather than let bots play the whole match alone.
+  if (!room.players.some(p => !p.id.startsWith('bot-') && p.connected)) return;
+  const state = botView(room, room.engineManager.getCurrentState());
   if (state.status === 'GAME_OVER') return;
-
-  const activePlayer = state.players.find(p => p.id === state.activePlayerId);
-  let botPlayerId = '';
-
-  if (state.gameType === 'MONOPOLY') {
-    botPlayerId = getMonopolyBotActor(state);
-  } else if (activePlayer && activePlayer.isBot) {
-    botPlayerId = activePlayer.id;
-  } else if (state.subState === 'AUCTION') {
-    const auctionBidders = state.gameSpecificState.auctionBidders || [];
-    const auctionActiveBidderIndex = state.gameSpecificState.auctionActiveBidderIndex;
-    const auctionActiveBidderId = auctionBidders[auctionActiveBidderIndex];
-    const bidder = state.players.find(p => p.id === auctionActiveBidderId);
-    if (bidder && bidder.isBot) {
-      botPlayerId = bidder.id;
-    }
-  }
-
+  const botPlayerId = getBotActor(state);
   if (!botPlayerId) return;
 
+  const delay = getBotDelay(state, botPlayerId, room.engineManager.getActionLog().at(-1), Math.random, room.lobbySettings?.botSpeed);
   botTurnTimers.set(roomId, setTimeout(() => {
     botTurnTimers.delete(roomId);
     const freshRoom = rooms[roomId];
     if (!freshRoom || freshRoom.status !== 'PLAYING' || !freshRoom.engineManager) return;
-    const freshState = freshRoom.engineManager.getCurrentState();
+    const freshState = botView(freshRoom, freshRoom.engineManager.getCurrentState());
     if (freshState.status === 'GAME_OVER') return;
-
-    const expectedBotId = (() => {
-      if (freshState.gameType === 'MONOPOLY') return getMonopolyBotActor(freshState);
-      const active = freshState.players.find(p => p.id === freshState.activePlayerId);
-      if (active?.isBot) return active.id;
-      if (freshState.subState === 'AUCTION') {
-        const bidders = freshState.gameSpecificState.auctionBidders || [];
-        const bidderId = bidders[freshState.gameSpecificState.auctionActiveBidderIndex || 0];
-        return freshState.players.find(p => p.id === bidderId)?.isBot ? bidderId : '';
-      }
-      return '';
-    })();
-    if (expectedBotId !== botPlayerId) {
+    // Someone else acted while this bot was "thinking": plan again from the new state.
+    if (getBotActor(freshState) !== botPlayerId) {
       runBotTurnIfActive(roomId);
       return;
     }
 
-    const subState = freshState.subState;
-    const gameType = freshState.gameType;
+    const ruleset = (freshRoom.engineManager as any)['ruleset'];
+    const gameAction = chooseBotAction(freshState, botPlayerId, ruleset);
+    if (!gameAction) return;
+    applyRoomAction(roomId, gameAction);
+  }, delay));
+}
 
-    let actionType = '';
-    let actionPayload: Record<string, any> = {};
+const AUTOPILOT_AFTER_MS = 12_000;
+const ABANDONED_SEAT_MS = 10 * 60_000;
 
-    if (gameType === 'SNAKES_LADDERS') {
-      if (subState === 'WAITING_FOR_ROLL') {
-        actionType = 'ROLL_DICE';
-      } else if (subState === 'WAITING_FOR_TURN_END') {
-        actionType = 'END_TURN';
-      }
-    } else if (gameType === 'LUDO') {
-      if (subState === 'WAITING_FOR_ROLL') {
-        actionType = 'ROLL_DICE';
-      } else if (subState === 'WAITING_FOR_TOKEN_MOVE') {
-        for (let i = 0; i <= 3; i++) {
-          const gameAction: GameAction = {
-            type: 'MOVE_TOKEN',
-            playerId: botPlayerId,
-            payload: { tokenIndex: i },
-            timestamp: Date.now()
-          };
-          const result = (freshRoom.engineManager as any)['ruleset'].processAction(freshState, gameAction);
-          if (result.isValid) {
-            actionType = 'MOVE_TOKEN';
-            actionPayload = { tokenIndex: i };
-            break;
-          }
-        }
-      }
-    } else if (gameType === 'UNO') {
-      if (subState === 'WAITING_FOR_PLAY') {
-        const hand = freshState.gameSpecificState.hands[botPlayerId] || [];
-        const currentCard = freshState.gameSpecificState.currentCard;
-        const currentColor = freshState.gameSpecificState.currentColor;
-        const pendingDraw = freshState.gameSpecificState.pendingDrawCount || 0;
-        const rules = freshState.gameSpecificState.rules || { cardStacking: true, cardDoubles: true };
+/** The game as bots see it: seats on autopilot count as bots. */
+function botView(room: GameRoom, state: GameState): GameState {
+  if (!room.autopilot?.size) return state;
+  return { ...state, players: state.players.map(p => room.autopilot!.has(p.id) ? { ...p, isBot: true } : p) };
+}
 
-        if (pendingDraw > 0) {
-          // If stacking is active, check if we can stack
-          let stackIndex = -1;
-          if (rules.cardStacking) {
-            for (let i = 0; i < hand.length; i++) {
-              const card = hand[i];
-              if ((currentCard?.value === 'draw2' && (card.value === 'draw2' || card.value === 'wildDraw4')) ||
-                  (currentCard?.value === 'wildDraw4' && card.value === 'wildDraw4')) {
-                stackIndex = i;
-                break;
-              }
-            }
-          }
-          if (stackIndex !== -1) {
-            actionType = 'PLAY_CARD';
-            const wildColor = ['red', 'blue', 'green', 'yellow'][Math.floor(Math.random() * 4)];
-            actionPayload = { cardIndex: stackIndex, selectedColor: wildColor };
-          } else {
-            actionType = 'DRAW_CARD';
-          }
-        } else {
-          // Check for doubles first if enabled
-          let doubleIndices: number[] = [];
-          if (rules.cardDoubles && hand.length >= 2) {
-            // Find all matching pairs in hand
-            const pairs: Record<string, number[]> = {};
-            for (let i = 0; i < hand.length; i++) {
-              const val = hand[i].value;
-              if (!pairs[val]) pairs[val] = [];
-              pairs[val].push(i);
-            }
-            // Check if any pair is playable
-            for (const [val, indices] of Object.entries(pairs)) {
-              if (indices.length >= 2) {
-                // Check if card at indices[0] or indices[1] is playable on discard pile
-                const c1 = hand[indices[0]];
-                const c2 = hand[indices[1]];
-                const c1Playable = c1.color === 'wild' || c1.color === currentColor || c1.value === currentCard?.value;
-                const c2Playable = c2.color === 'wild' || c2.color === currentColor || c2.value === currentCard?.value;
-                if (c1Playable || c2Playable) {
-                  doubleIndices = [indices[0], indices[1]];
-                  break;
-                }
-              }
-            }
-          }
+function setAutopilot(room: GameRoom, playerId: string, on: boolean): void {
+  const had = room.autopilot?.has(playerId) ?? false;
+  if (on === had && on) return;
+  if (on) (room.autopilot ??= new Set()).add(playerId);
+  else room.autopilot?.delete(playerId);
+  if (on !== had) io.to(room.id).emit('player_autopilot', { playerId, on });
+  if (room.status !== 'PLAYING' || !room.engineManager) return;
+  // Hand the clock and the next move to whoever now holds the seat.
+  emitAuditedGameStateUpdate(room, []);
+  runBotTurnIfActive(room.id);
+}
 
-          if (doubleIndices.length === 2) {
-            actionType = 'PLAY_CARD';
-            const wildColor = ['red', 'blue', 'green', 'yellow'][Math.floor(Math.random() * 4)];
-            actionPayload = { cardIndices: doubleIndices, selectedColor: wildColor };
-          } else {
-            // Play normal single card
-            let playIndex = -1;
-            for (let i = 0; i < hand.length; i++) {
-              const card = hand[i];
-              if (card.color === 'wild' || card.color === currentColor || card.value === currentCard?.value) {
-                playIndex = i;
-                break;
-              }
-            }
-            if (playIndex !== -1) {
-              actionType = 'PLAY_CARD';
-              const wildColor = ['red', 'blue', 'green', 'yellow'][Math.floor(Math.random() * 4)];
-              actionPayload = { cardIndex: playIndex, selectedColor: wildColor };
-            } else {
-              actionType = 'DRAW_CARD';
-            }
-          }
-        }
-      } else if (subState === 'PLAY_OR_PASS') {
-        const hand = freshState.gameSpecificState.hands[botPlayerId] || [];
-        const newCard = hand[hand.length - 1];
-        const currentCard = freshState.gameSpecificState.currentCard;
-        const currentColor = freshState.gameSpecificState.currentColor;
-        if (newCard && (newCard.color === 'wild' || newCard.color === currentColor || newCard.value === currentCard?.value)) {
-          actionType = 'PLAY_CARD';
-          const wildColor = ['red', 'blue', 'green', 'yellow'][Math.floor(Math.random() * 4)];
-          actionPayload = { cardIndex: hand.length - 1, selectedColor: wildColor };
-        } else {
-          actionType = 'DRAW_CARD';
-        }
-      }
-    } else if (gameType === 'MONOPOLY') {
-      const decision = chooseMonopolyBotAction(freshState as MonopolyState, botPlayerId);
-      if (decision) { actionType = decision.type; actionPayload = decision.payload; }
-    }
+/** Applies a server-originated action (bot move or timeout) and runs the usual follow-ups. */
+function applyRoomAction(roomId: string, gameAction: GameAction): boolean {
+  const room = rooms[roomId];
+  if (!room?.engineManager) return false;
+  const result = room.engineManager.handleIncomingAction({ ...gameAction, timestamp: Date.now() });
+  if (!result.isValid) return false;
+  const nextState = room.engineManager.getCurrentState();
+  emitAuditedGameStateUpdate(room, result.events);
+  emitBotChatter(room, nextState, result.events);
 
-    if (!actionType) return;
+  if (nextState.status === 'GAME_OVER') {
+    room.status = 'ENDED';
+    room.endedAt = Date.now();
+    io.to(roomId).emit('game_ended', { winnerId: nextState.winnerId });
+    saveMatchOutcome(room, nextState.winnerId, nextState).catch(err => {
+      console.error('Failed to save match outcome to PostgreSQL:', err);
+    });
+  } else {
+    runBotTurnIfActive(roomId);
+  }
+  return true;
+}
 
-    const gameAction: GameAction = {
-      type: actionType,
-      playerId: botPlayerId,
-      payload: actionPayload,
-      timestamp: Date.now()
-    };
-
-    const result = freshRoom.engineManager.handleIncomingAction(gameAction);
-    if (result.isValid) {
-      const nextFreshState = freshRoom.engineManager.getCurrentState();
-      emitAuditedGameStateUpdate(freshRoom, result.events);
-
-      if (nextFreshState.status === 'GAME_OVER') {
-        freshRoom.status = 'ENDED';
-        freshRoom.endedAt = Date.now();
-        io.to(roomId).emit('game_ended', { winnerId: nextFreshState.winnerId });
-        saveMatchOutcome(freshRoom, nextFreshState.winnerId, nextFreshState).catch(err => {
-          console.error('Failed to save match outcome to PostgreSQL:', err);
-        });
-      } else {
-        runBotTurnIfActive(roomId);
-      }
-    }
-  }, state.gameType === 'MONOPOLY' ? getMonopolyBotDelay(state, Math.random, room.engineManager.getActionLog().at(-1)) : BOT_ACTION_DELAY_MIN_MS + Math.random() * BOT_ACTION_DELAY_VARIANCE_MS));
+/** Bots occasionally react in chat a beat after something happens to them. */
+function emitBotChatter(room: GameRoom, state: GameState, events: any[]): void {
+  const line = botChatterFor(state, events, Date.now());
+  if (!line) return;
+  const bot = room.players.find(player => player.id === line.botId);
+  if (!bot) return;
+  const timer = setTimeout(() => {
+    io.to(room.id).emit('chat_message', { playerId: bot.id, senderName: bot.name, text: line.text, timestamp: Date.now() });
+  }, 900 + Math.random() * 1600);
+  timer.unref?.();
 }
 
 
@@ -1871,8 +1798,12 @@ const BASE_LOBBY_SETTINGS = {
   mortgage: true,
   randomizeOrder: false,
   cardStacking: true,
-  cardDoubles: true
+  cardDoubles: true,
+  /** Seconds a person gets to act before a safe move is made for them; 0 turns it off. */
+  turnTimer: 60
 };
+
+const TURN_TIMER_CHOICES = [0, 30, 60, 90, 120];
 
 const BOOLEAN_LOBBY_SETTINGS = [
   'privateRoom', 'allowBots', 'doubleRentRule', 'vacationCash', 'auction',
@@ -1907,6 +1838,7 @@ function sanitizeLobbySettings(
     if (typeof source[key] === 'boolean') next[key] = source[key];
   }
   if (source.botSpeed === 'normal' || source.botSpeed === 'fast') next.botSpeed = source.botSpeed;
+  if (typeof source.turnTimer === 'number' && TURN_TIMER_CHOICES.includes(source.turnTimer)) next.turnTimer = source.turnTimer;
 
   if (typeof source.startingCash === 'number' && [1000, 1500, 2000, 2500].includes(source.startingCash)) {
     next.startingCash = source.startingCash;
@@ -1947,23 +1879,133 @@ function connectedRoomSessions(room: GameRoom): PlayerSession[] {
 }
 
 /** Emit a separately redacted state to every human transport in the room. */
+/* ------------------------------- Turn timer ------------------------------- */
+
+interface RoomTurnTimer { key: string; playerId: string; deadline: number; durationMs: number; handle: ReturnType<typeof setTimeout> }
+const turnTimers = new Map<string, RoomTurnTimer>();
+const tradeTimers = new Map<string, { key: string; handle: ReturnType<typeof setTimeout> }>();
+const PROGRESS_ACTIONS = new Set(['ROLL_DICE', 'MOVE_TOKEN', 'PLAY_CARD', 'DRAW_CARD', 'END_TURN', 'BUY_PROPERTY', 'BID', 'FOLD', 'PAY_JAIL_FINE', 'DECLARE_BANKRUPTCY']);
+const TRADE_RESPONSE_MS = 45_000;
+
+/** The person (not bot) whose input the game is waiting for, if any. */
+function waitingOnHuman(state: GameState): string {
+  const isHuman = (id?: string) => !!id && state.players.some(player => player.id === id && !player.isBot);
+  if (state.gameType === 'MONOPOLY' && state.subState === 'AUCTION') {
+    const data = state.gameSpecificState;
+    const bidder = data.auctionBidders?.[data.auctionActiveBidderIndex ?? 0];
+    return isHuman(bidder) ? bidder : '';
+  }
+  return isHuman(state.activePlayerId) ? state.activePlayerId : '';
+}
+
+function clearRoomTimers(roomId: string): void {
+  const turn = turnTimers.get(roomId);
+  if (turn) clearTimeout(turn.handle);
+  turnTimers.delete(roomId);
+  const trade = tradeTimers.get(roomId);
+  if (trade) clearTimeout(trade.handle);
+  tradeTimers.delete(roomId);
+}
+
+/** What a client needs to draw the countdown; remaining time avoids clock skew. */
+function turnTimerPayload(roomId: string) {
+  const timer = turnTimers.get(roomId);
+  return timer ? { playerId: timer.playerId, remainingMs: Math.max(0, timer.deadline - Date.now()), durationMs: timer.durationMs } : null;
+}
+
+/**
+ * Keeps one countdown per room for whoever the game is waiting on. The clock
+ * restarts only when the game moves on (a roll, a card, a new turn), so
+ * shuffling mortgages back and forth cannot stall it.
+ */
+function syncTurnTimers(room: GameRoom): void {
+  const roomId = room.id;
+  const state = room.engineManager?.getCurrentState();
+  const seconds = Number(room.lobbySettings?.turnTimer ?? 0);
+  if (!state || room.status !== 'PLAYING' || state.status === 'GAME_OVER') {
+    clearRoomTimers(roomId);
+    return;
+  }
+
+  const lastAction = room.engineManager!.getActionLog().at(-1);
+  const progress = lastAction && PROGRESS_ACTIONS.has(lastAction.type) ? state.historyLength : (room.timerProgress ?? 0);
+  room.timerProgress = progress;
+  const playerId = seconds > 0 ? waitingOnHuman(botView(room, state)) : '';
+  const key = `${playerId}|${state.activePlayerId}|${state.subState}|${progress}`;
+  const existing = turnTimers.get(roomId);
+  if (!playerId) {
+    if (existing) clearTimeout(existing.handle);
+    turnTimers.delete(roomId);
+  } else if (existing?.key !== key) {
+    if (existing) clearTimeout(existing.handle);
+    const durationMs = seconds * 1000;
+    const handle = setTimeout(() => handleTurnTimeout(roomId, key), durationMs);
+    handle.unref?.();
+    turnTimers.set(roomId, { key, playerId, deadline: Date.now() + durationMs, durationMs, handle });
+  }
+
+  // A trade offer to a person expires on its own so the table never waits on it.
+  const trade = state.gameSpecificState.activeTrade;
+  const receiverIsHuman = trade && state.players.some(player => player.id === trade.receiverId && !player.isBot);
+  const tradeKey = receiverIsHuman ? `${trade.proposerId}>${trade.receiverId}:${JSON.stringify(trade.offer)}${JSON.stringify(trade.request)}` : '';
+  const existingTrade = tradeTimers.get(roomId);
+  if (existingTrade?.key !== tradeKey) {
+    if (existingTrade) clearTimeout(existingTrade.handle);
+    tradeTimers.delete(roomId);
+    if (tradeKey) {
+      const handle = setTimeout(() => {
+        tradeTimers.delete(roomId);
+        const current = rooms[roomId]?.engineManager?.getCurrentState();
+        const pending = current?.gameSpecificState.activeTrade;
+        if (!pending || pending.receiverId !== trade.receiverId) return;
+        applyRoomAction(roomId, { type: 'REJECT_TRADE', playerId: pending.receiverId, payload: { expired: true }, timestamp: Date.now() });
+      }, TRADE_RESPONSE_MS);
+      handle.unref?.();
+      tradeTimers.set(roomId, { key: tradeKey, handle });
+    }
+  }
+}
+
+/** Out of time: make the most conservative legal move until the game moves on. */
+function handleTurnTimeout(roomId: string, key: string): void {
+  const timer = turnTimers.get(roomId);
+  if (!timer || timer.key !== key) return;
+  turnTimers.delete(roomId);
+  const room = rooms[roomId];
+  if (!room?.engineManager || room.status !== 'PLAYING') return;
+  const ruleset = (room.engineManager as any)['ruleset'];
+  io.to(roomId).emit('turn_timed_out', { playerId: timer.playerId });
+  for (let step = 0; step < 40; step++) {
+    const state = room.engineManager.getCurrentState();
+    if (state.status === 'GAME_OVER' || waitingOnHuman(botView(room, state)) !== timer.playerId) return;
+    const action = fallbackAction(state, timer.playerId, ruleset);
+    if (!action || !applyRoomAction(roomId, action)) return;
+    // Stop once the clock has restarted for a fresh decision.
+    if (turnTimers.get(roomId)?.key !== undefined && turnTimers.get(roomId)?.key !== key) return;
+  }
+}
+
 function emitAuditedGameStarted(room: GameRoom): void {
   if (!room.engineManager) return;
+  syncTurnTimers(room);
   for (const session of connectedRoomSessions(room)) {
     io.to(session.socketId!).emit('game_started', {
       roomStatus: room.status,
       room: publicRoomPayload(room),
-      gameState: room.engineManager.getAuditedState(session.id)
+      gameState: room.engineManager.getAuditedState(session.id),
+      turnTimer: turnTimerPayload(room.id)
     });
   }
 }
 
 function emitAuditedGameStateUpdate(room: GameRoom, events: any[]): void {
   if (!room.engineManager) return;
+  syncTurnTimers(room);
   for (const session of connectedRoomSessions(room)) {
     io.to(session.socketId!).emit('game_state_update', {
       gameState: room.engineManager.getAuditedState(session.id),
-      events
+      events,
+      turnTimer: turnTimerPayload(room.id)
     });
   }
 }

@@ -11,6 +11,17 @@ export interface GameStateBatch {
   receivedAt: number;
 }
 
+/** Whose clock is running and when it runs out, in this browser's time. */
+export interface TurnTimerState {
+  playerId: string;
+  endsAt: number;
+  durationMs: number;
+}
+
+interface TurnTimerPayload { playerId: string; remainingMs: number; durationMs: number }
+const toTurnTimer = (payload?: TurnTimerPayload | null): TurnTimerState | null =>
+  payload ? { playerId: payload.playerId, endsAt: Date.now() + payload.remainingMs, durationMs: payload.durationMs } : null;
+
 export interface UseGameStateResult {
   gameState: GameState | null;
   /**
@@ -21,6 +32,8 @@ export interface UseGameStateResult {
    * dice-roll animations off this in whatever component/hook owns them.
    */
   lastUpdate: GameStateBatch | null;
+  /** The running turn clock, or null when nobody is on the clock. */
+  turnTimer: TurnTimerState | null;
   /** Directly set gameState — escape hatch used to apply the `gameState`
    *  returned by useRoom's `onReconnectedToGame` callback (session resume
    *  finds an in-progress game) since that response doesn't come through
@@ -45,6 +58,7 @@ export interface UseGameStateResult {
 export function useGameState(socket: Socket | null, currentUserId: string | undefined): UseGameStateResult {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [lastUpdate, setLastUpdate] = useState<GameStateBatch | null>(null);
+  const [turnTimer, setTurnTimer] = useState<TurnTimerState | null>(null);
 
   useEffect(() => {
     if (!socket) return;
@@ -53,21 +67,25 @@ export function useGameState(socket: Socket | null, currentUserId: string | unde
     // because `useRoom` also listens for these same event names on the same
     // socket for its own slice of the payload — an unqualified `.off(event)`
     // would remove BOTH hooks' listeners, not just this one's.
-    const onGameStarted = (data: { gameState: GameState }) => {
+    const onGameStarted = (data: { gameState: GameState; turnTimer?: TurnTimerPayload | null }) => {
       setGameState(data.gameState);
       setLastUpdate(null);
+      setTurnTimer(toTurnTimer(data.turnTimer));
     };
 
-    const onGameStateUpdate = (data: { gameState: GameState; events: GameEvent[] }) => {
+    const onGameStateUpdate = (data: { gameState: GameState; events: GameEvent[]; turnTimer?: TurnTimerPayload | null }) => {
       setGameState(data.gameState);
+      setTurnTimer(toTurnTimer(data.turnTimer));
       setLastUpdate({ gameState: data.gameState, events: data.events, receivedAt: Date.now() });
     };
 
     const onGameEnded = (data: { winnerId: string }) => {
       setGameState(prev => (prev ? { ...prev, status: 'GAME_OVER', winnerId: data.winnerId } : prev));
+      setTurnTimer(null);
     };
 
     const onRoomResetToLobby = () => {
+      setTurnTimer(null);
       setGameState(null);
       setLastUpdate(null);
     };
@@ -101,5 +119,5 @@ export function useGameState(socket: Socket | null, currentUserId: string | unde
     [socket]
   );
 
-  return { gameState, lastUpdate, setGameState, sendGameAction };
+  return { gameState, lastUpdate, turnTimer, setGameState, sendGameAction };
 }

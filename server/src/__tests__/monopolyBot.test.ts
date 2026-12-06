@@ -3,9 +3,10 @@ import { MonopolyRuleset, type MonopolyState } from '../engine/monopoly';
 import { chooseMonopolyBotAction, getMonopolyBotActor, getMonopolyBotDelay } from '../engine/monopolyBot';
 
 const bots: IPlayer[] = [{ id: 'bot-a', name: 'Alpha', isBot: true }, { id: 'bot-b', name: 'Beta', isBot: true }];
+let gameCount = 0;
 function game(config = {}) {
   const engine = new GameEngineManager(new MonopolyRuleset());
-  engine.initGame(bots.map(bot => ({ ...bot })), { startingCash: 1500, evenBuild: true, ...config }, 7);
+  engine.initGame(bots.map(bot => ({ ...bot })), { gameId: `bot-test-${++gameCount}`, startingCash: 1500, evenBuild: true, ...config }, 7);
   return engine;
 }
 function act(engine: GameEngineManager) {
@@ -106,16 +107,25 @@ describe('Monopoly bot strategy', () => {
     expect(act(engine).type).toBe('REJECT_TRADE');
   });
 
-  it('does not initiate automated trades with humans or trade mortgaged properties', () => {
+  it('offers a person a sweetened deal once, then waits before asking again; never trades mortgaged deeds', () => {
     const engine = game();
     const state = engine.getCurrentState() as MonopolyState;
     state.gameSpecificState.properties[1].ownerId = 'bot-a';
     state.gameSpecificState.properties[3].ownerId = 'bot-b';
     state.players[1].isBot = false;
+    const offer = chooseMonopolyBotAction(state, 'bot-a');
+    expect(offer?.type).toBe('INITIATE_TRADE');
+    expect(offer?.payload.request.properties).toEqual([3]);
+    // People get more than the deed is worth on paper.
+    expect(offer?.payload.offer.cash).toBeGreaterThan(60);
+    // Right after asking, the bot gets on with its turn instead of re-asking.
     expect(chooseMonopolyBotAction(state, 'bot-a')?.type).toBe('ROLL_DICE');
-    state.players[1].isBot = true;
-    state.gameSpecificState.properties[3].mortgaged = true;
-    expect(chooseMonopolyBotAction(state, 'bot-a')?.type).toBe('ROLL_DICE');
+
+    const fresh = game().getCurrentState() as MonopolyState;
+    fresh.gameSpecificState.properties[1].ownerId = 'bot-a';
+    fresh.gameSpecificState.properties[3].ownerId = 'bot-b';
+    fresh.gameSpecificState.properties[3].mortgaged = true;
+    expect(chooseMonopolyBotAction(fresh, 'bot-a')?.type).toBe('ROLL_DICE');
   });
 
   it('unmortgages a completed set before building while retaining cash', () => {

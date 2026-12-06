@@ -649,3 +649,97 @@
   .uno-color-picker-overlay, .uno-color-picker-overlay *,
   .uno-color-picker * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- Phone layout: a stacked, native-size table ---------- */
+.uno-compact-host { width: 100%; height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.uno-table.uno-table.uno-table--compact {
+  position: relative; width: 100%; height: auto; min-height: 100%;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 10px 8px; border-width: 5px; border-radius: 18px;
+}
+.uno-table--compact::before { inset: 6px; border-radius: 12px; }
+.uno-table--compact .uno-table-status { position: relative; inset: auto; z-index: 3; gap: 10px; padding: 9px 12px; }
+.uno-table--compact .uno-table-status strong { font-size: 15px; }
+.uno-table--compact .uno-table-status > div span { font-size: 12px; }
+.uno-table--compact .uno-direction { font-size: 0; gap: 0; padding: 6px; }
+.uno-table--compact .uno-direction svg { width: 16px; height: 16px; }
+
+.uno-table--compact .uno-opponents {
+  position: relative; inset: auto; z-index: 3; flex: 0 0 auto;
+  display: flex; gap: 8px; padding: 14px 2px 4px; overflow-x: auto;
+  pointer-events: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+}
+.uno-table--compact .uno-opponents::-webkit-scrollbar { display: none; }
+.uno-table--compact .uno-opponent-seat {
+  position: relative; top: auto; right: auto; bottom: auto; left: auto; transform: none;
+  flex: 1 0 116px; max-width: 160px; padding: 8px; gap: 5px; scroll-snap-align: start;
+}
+.uno-table--compact .uno-opponent-name { font-size: 13px; }
+.uno-table--compact .uno-turn-badge { padding: 3px 5px; font-size: 9px; }
+.uno-table--compact .uno-card-back-fan { height: 34px; }
+.uno-table--compact .uno-card-back-mini { width: 22px; height: 31px; }
+.uno-table--compact .uno-opponent-footer { min-height: 20px; }
+.uno-table--compact .uno-challenge-button { min-height: 36px; padding: 6px 8px; font-size: 11px; }
+.uno-table--compact .uno-seat-penalty-tag { transform: translate(-50%, -4px) scale(.85); }
+
+.uno-table--compact .uno-table-center {
+  position: relative; top: auto; left: auto; transform: none; z-index: 2;
+  width: 100%; height: auto; min-height: 176px; flex: 1 0 auto;
+}
+.uno-table--compact .uno-direction-ring { inset: 6px 4%; width: 92%; height: calc(100% - 12px); }
+.uno-table--compact .uno-piles { gap: 26px; }
+.uno-table--compact .uno-draw-pile,
+.uno-table--compact .uno-discard-card,
+.uno-table--compact .uno-discard-placeholder { width: 84px; height: 126px; }
+.uno-table--compact .uno-current-color { bottom: -26px; }
+
+.uno-table--compact .uno-play-feed {
+  position: relative; top: auto; left: auto; transform: none; z-index: 3;
+  width: 100%; max-height: none; gap: 10px; padding: 7px 10px;
+}
+.uno-table--compact .uno-play-feed h2 { font-size: 0; gap: 0; }
+.uno-table--compact .uno-play-feed h2 svg { width: 15px; height: 15px; }
+.uno-table--compact .uno-play-feed ol li:not(:last-child) { display: none; }
+
+.uno-table--compact .uno-hand-wrap { position: relative; inset: auto; z-index: 10; display: flex; flex-direction: column; margin-top: auto; }
+.uno-table--compact .uno-hand-heading { flex-wrap: wrap; padding: 0 4px; gap: 8px; }
+.uno-table--compact .uno-hand-hint { display: none; }
+.uno-table--compact .uno-hand-row {
+  min-height: 136px; padding: 24px 10px 6px; justify-content: flex-start;
+  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+}
+.uno-table--compact .uno-hand-row .uno-hand-card {
+  flex-basis: 70px; width: 70px; height: 104px; margin-left: -6px; padding: 7px; scroll-snap-align: start;
+}
+.uno-table--compact .uno-hand-row .uno-hand-card:first-child { margin-left: 0; }
+.uno-table--compact .uno-hand-card .uno-card-center-symbol { font-size: 26px; }
+.uno-table--compact .uno-hand-card .uno-card-center-symbol svg { width: 24px; height: 24px; }
+.uno-table--compact .uno-hand-row .uno-hand-card.is-playable { transform: translateY(-10px); }
+.uno-table--compact .uno-hand-row .uno-hand-card.is-selected { transform: translateY(-18px) scale(1.04); }
+.uno-table--compact .uno-selection-bar { position: relative; left: auto; bottom: auto; transform: none; justify-content: space-between; margin: 0 4px; animation: none; }
+.uno-table--compact .uno-hand-penalty-alert { margin-bottom: 4px; padding: 8px 10px; }
+@media (hover: none) {
+  .uno-table--compact .uno-hand-row .uno-hand-card.is-playable:hover { transform: translateY(-10px); }
+}
+.uno-compact-host { padding-bottom: 64px; }
+.uno-table--compact .uno-hand-row .uno-hand-card { margin-left: -22px; }
+.uno-table--compact .uno-hand-row .uno-hand-card:first-child { margin-left: 0; }
+@media (max-width: 720px) {
+  /* The table already explains the turn; the dock is just the buttons. */
+  .uno-action-bar { flex-direction: row; padding: 8px; }
+  .uno-action-context { display: none; }
+  .uno-action-buttons { flex: 1; }
+  .uno-action-button { min-height: 46px; }
+}
+.uno-table--compact .uno-playable-label { display: none; }
+
+/* Phones: the play bar floats over the hand header instead of pushing the
+   cards down under the floating chat and panel buttons. */
+.uno-table--compact .uno-selection-bar {
+  position: absolute; z-index: 14; left: 4px; right: 4px; bottom: calc(100% - 24px);
+  min-height: 52px; margin: 0; padding: 6px 8px 6px 12px;
+  box-shadow: 0 10px 28px rgba(2, 10, 18, .55);
+  animation: uno-selection-rise 160ms ease-out;
+}
+@keyframes uno-selection-rise { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .uno-table--compact .uno-selection-bar { animation: none; } }

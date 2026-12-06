@@ -104,6 +104,37 @@ describe('Full room -> game flow (socket.io integration)', () => {
     expect(updatePayload.gameState.gameSpecificState.lastRoll).toBeGreaterThanOrEqual(1);
   }, 15000);
 
+  it("keeps a dropped player's seat on autopilot and hands it back on reconnect", async () => {
+    const hostToken = generateToken({ id: 'drop-host', username: 'Host', role: 'USER' });
+    const guestToken = generateToken({ id: 'drop-guest', username: 'Guest', role: 'USER' });
+    hostClient = ioClient(baseUrl, { transports: ['websocket'], forceNew: true });
+    guestClient = ioClient(baseUrl, { transports: ['websocket'], forceNew: true });
+    await Promise.all([waitForEvent(hostClient, 'connect'), waitForEvent(guestClient, 'connect')]);
+
+    const created: any = await emitWithAck(hostClient, 'create_room', { name: 'Flaky Wi-Fi', token: hostToken, gameType: 'SNAKES_LADDERS' });
+    await emitWithAck(guestClient, 'join_room', { roomId: created.roomId, token: guestToken });
+    await emitWithAck(guestClient, 'toggle_ready');
+    const started = waitForEvent<any>(hostClient, 'game_started');
+    await emitWithAck(hostClient, 'start_game', {});
+    const startedPayload = await started;
+    // Every human turn is on the clock (60s by default).
+    expect(startedPayload.turnTimer).toMatchObject({ durationMs: 60_000 });
+
+    // The phone locks: the seat is not dropped, a bot keeps it warm.
+    const autopilotOn = waitForEvent<any>(hostClient, 'player_autopilot', 16_000);
+    guestClient.disconnect();
+    expect(await autopilotOn).toEqual({ playerId: 'drop-guest', on: true });
+
+    // Back online: same seat, same game.
+    const autopilotOff = waitForEvent<any>(hostClient, 'player_autopilot', 5_000);
+    guestClient = ioClient(baseUrl, { transports: ['websocket'], forceNew: true });
+    await waitForEvent(guestClient, 'connect');
+    const restored: any = await emitWithAck(guestClient, 'auth', { roomId: created.roomId, token: guestToken });
+    expect(restored.success).toBe(true);
+    expect(restored.gameState.players.some((p: any) => p.id === 'drop-guest')).toBe(true);
+    expect(await autopilotOff).toEqual({ playerId: 'drop-guest', on: false });
+  }, 30000);
+
   it('restores a spectator session after its transport reconnects', async () => {
     const hostToken = generateToken({ id: 'spectator-host', username: 'Host', role: 'USER' });
     const guestToken = generateToken({ id: 'spectator-guest', username: 'Guest', role: 'USER' });

@@ -1,6 +1,6 @@
 import { IGameRuleset, GameState, GameAction, ActionResult, IPlayer, GameEvent } from './interfaces';
 import { createRngFromState } from './rng';
-import { getLudoSeatColors } from './ludoPalette';
+import { assignLudoSeatColors, getLudoSeatColors } from './ludoPalette';
 
 /** Six-player boards mark each colored entry and the starred track space safe. */
 export function isLudoSafeTrackPosition(position: number, maxPlayers: number): boolean {
@@ -24,7 +24,9 @@ export interface LudoState extends GameState {
 export class LudoRuleset implements IGameRuleset<LudoState> {
   public gameType = 'LUDO';
 
-  public initialize(players: IPlayer[], config: Record<string, any>, seed: number): LudoState {
+  public initialize(requestedPlayers: IPlayer[], config: Record<string, any>, seed: number): LudoState {
+    // Two players must never share a corner: normalise seat colours up front.
+    const players = assignLudoSeatColors(requestedPlayers, config.maxPlayers || 4);
     const tokens: Record<string, number[]> = {};
     players.forEach(p => {
       tokens[p.id] = [-1, -1, -1, -1];

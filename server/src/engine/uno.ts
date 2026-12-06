@@ -24,6 +24,9 @@ export interface UnoState extends GameState {
   };
 }
 
+/** Seat index that wraps both ways; `%` alone goes negative when skipping backwards. */
+const wrapIndex = (index: number, length: number) => ((index % length) + length) % length;
+
 export class UnoRuleset implements IGameRuleset<UnoState> {
   public gameType = 'UNO';
 
@@ -518,7 +521,7 @@ export class UnoRuleset implements IGameRuleset<UnoState> {
 
       for (const card of cardsPlayed) {
         if (card.value === 'reverse') {
-          if (currentState.players.length === 2) {
+          if (currentState.turnOrder.length === 2) {
             skipCount++;
           } else {
             direction = -direction;
@@ -537,12 +540,12 @@ export class UnoRuleset implements IGameRuleset<UnoState> {
 
       // Emit PLAYER_SKIPPED events for skipped players
       for (let s = 1; s <= skipCount; s++) {
-        const skippedIdx = (currentState.turnIndex + s * direction + currentState.turnOrder.length) % currentState.turnOrder.length;
+        const skippedIdx = wrapIndex(currentState.turnIndex + s * direction, currentState.turnOrder.length);
         events.push({ type: 'PLAYER_SKIPPED', playerId: currentState.turnOrder[skippedIdx], payload: {} });
       }
 
       // Calculate next turn index
-      let nextTurnIndex = (currentState.turnIndex + (1 + skipCount) * direction + currentState.turnOrder.length) % currentState.turnOrder.length;
+      let nextTurnIndex = wrapIndex(currentState.turnIndex + (1 + skipCount) * direction, currentState.turnOrder.length);
 
       const nextPlayerId = currentState.turnOrder[nextTurnIndex];
 
@@ -664,7 +667,7 @@ export class UnoRuleset implements IGameRuleset<UnoState> {
   private getNextTurnIndex(state: UnoState): number {
     const dir = state.gameSpecificState.direction;
     const len = state.turnOrder.length;
-    return (state.turnIndex + dir + len) % len;
+    return wrapIndex(state.turnIndex + dir, len);
   }
 
   private drawCards(deck: UnoCard[], discardPile: UnoCard[], count: number, rng: DeterministicRNG): { drawnCards: UnoCard[], deck: UnoCard[], discardPile: UnoCard[] } {
