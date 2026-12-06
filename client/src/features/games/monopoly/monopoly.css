@@ -94,8 +94,9 @@
 .monopoly-die[role='button']:hover { transform: translateY(-4px) rotate(-2deg) scale(1.03) !important; box-shadow: 0 18px 36px rgba(4, 2, 9, 0.55), 0 0 0 4px rgba(223, 170, 89, .16) !important; }
 .monopoly-die[role='button']:active { transform: translateY(1px) scale(0.97) !important; }
 .monopoly-die:focus-visible { outline: 3px solid #dfaa59; outline-offset: 5px; }
-.monopoly-die.is-rolling svg { opacity: 0; }
+.monopoly-die.is-rolling svg { opacity: .92; }
 .monopoly-die.is-rolling::after {
+  display: none;
   content: '';
   position: absolute;
   width: 26%;
@@ -714,4 +715,24 @@
 .trade-side__cash input { -moz-appearance: textfield; appearance: textfield; }
 @media (max-width: 560px) {
   .monopoly-trade-card.monopoly-trade-builder { padding-inline: 14px; padding-top: 14px; }
+}
+
+/* Pawns hop square by square (the two names restart the animation each step),
+   then a small ripple marks where they landed. */
+.monopoly-token.is-hopping { transform: translate(-50%, -50%) scale(1.14) !important; }
+.monopoly-token.is-hopping.hop-0 { animation: monopoly-hop-a 170ms cubic-bezier(.3, 0, .4, 1); }
+.monopoly-token.is-hopping.hop-1 { animation: monopoly-hop-b 170ms cubic-bezier(.3, 0, .4, 1); }
+@keyframes monopoly-hop-a { 0%, 100% { translate: 0 0; } 45% { translate: 0 -70%; } }
+@keyframes monopoly-hop-b { 0%, 100% { translate: 0 0; } 45% { translate: 0 -70%; } }
+.monopoly-token.is-landed { z-index: 600 !important; }
+.monopoly-token.is-landed::after {
+  content: ''; position: absolute; inset: -3px; border-radius: inherit; pointer-events: none;
+  border: 2px solid currentColor; color: rgba(255, 236, 196, .9);
+  animation: token-land-ripple 420ms cubic-bezier(.2, .8, .2, 1) forwards;
+}
+.monopoly-roll-result strong { display: inline-block; animation: roll-total-pop 360ms cubic-bezier(.34, 1.56, .64, 1) both; }
+@keyframes roll-total-pop { from { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) {
+  .monopoly-token.is-hopping.hop-0, .monopoly-token.is-hopping.hop-1,
+  .monopoly-token.is-landed::after, .monopoly-roll-result strong { animation: none; }
 }

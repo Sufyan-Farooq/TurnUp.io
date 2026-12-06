@@ -139,7 +139,7 @@
 }
 
 .ludo-board-grid .ludo-token.is-hopping {
-  transform: translate(-50%, -50%) translateY(-12px) scale(1.24) !important;
+  transform: translate(-50%, -50%) scale(1.16) !important;
   box-shadow: 0 14px 22px rgba(3, 1, 8, 0.7), inset 0 2px 3px rgba(255, 255, 255, 0.45) !important;
   z-index: 500 !important;
 }
@@ -501,4 +501,19 @@
   .ludo-board-grid .ludo-token.interactive,
   .ludo-action-bar__waiting-dot,
   .ludo-move-target { animation: none; }
+}
+
+/* One hop per square, then a ripple where the piece lands. */
+.ludo-board-grid .ludo-token.is-hopping.hop-0 { animation: ludo-hop-a 170ms cubic-bezier(.3, 0, .4, 1); }
+.ludo-board-grid .ludo-token.is-hopping.hop-1 { animation: ludo-hop-b 170ms cubic-bezier(.3, 0, .4, 1); }
+@keyframes ludo-hop-a { 0%, 100% { translate: 0 0; } 45% { translate: 0 -55%; } }
+@keyframes ludo-hop-b { 0%, 100% { translate: 0 0; } 45% { translate: 0 -55%; } }
+.ludo-board-grid .ludo-token.is-landed::after {
+  content: ''; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
+  border: 2px solid rgba(255, 244, 220, .9);
+  animation: token-land-ripple 420ms cubic-bezier(.2, .8, .2, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ludo-board-grid .ludo-token.is-hopping.hop-0, .ludo-board-grid .ludo-token.is-hopping.hop-1,
+  .ludo-board-grid .ludo-token.is-landed::after { animation: none; }
 }

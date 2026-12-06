@@ -77,7 +77,9 @@ export const getDiceTransform = (val: number) => {
 export const Dice3D: React.FC<Dice3DProps> = ({ value, isRolling, onClick, size = 60 }) => {
   const half = size / 2;
   const dieRef = useRef<HTMLDivElement>(null);
+  const tossRef = useRef<HTMLDivElement>(null);
   const motionRef = useRef<Animation | null>(null);
+  const tossMotionRef = useRef<Animation | null>(null);
   const wasRollingRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -91,10 +93,18 @@ export const Dice3D: React.FC<Dice3DProps> = ({ value, isRolling, onClick, size 
       die.style.transform = target;
       die.style.rotate = 'none';
       if (!reduceMotion) {
+        // Tumble around a slightly different axis each roll, while the die is tossed up and down.
+        const axis = `1 ${(0.5 + Math.random() * 0.6).toFixed(2)} ${(Math.random() * 0.5).toFixed(2)}`;
         motionRef.current = die.animate([
-          { rotate: '1 1 0 0deg' },
-          { rotate: '1 1 0 720deg' }
-        ], { duration: 820, iterations: Infinity, easing: 'linear' });
+          { rotate: `${axis} 0deg` },
+          { rotate: `${axis} 720deg` }
+        ], { duration: 640, iterations: Infinity, easing: 'linear' });
+        tossMotionRef.current?.cancel();
+        tossMotionRef.current = tossRef.current?.animate([
+          { translate: '0 0', scale: '1' },
+          { translate: '0 -22%', scale: '1.04', offset: 0.45 },
+          { translate: '0 0', scale: '0.97 1.03' },
+        ], { duration: 420, iterations: Infinity, easing: 'cubic-bezier(0.33, 0, 0.67, 1)' }) ?? null;
       }
     } else if (!isRolling && wasRollingRef.current) {
       const orientation = getComputedStyle(die);
@@ -104,13 +114,26 @@ export const Dice3D: React.FC<Dice3DProps> = ({ value, isRolling, onClick, size 
       die.style.transform = currentTransform;
       die.style.rotate = currentRotate;
       if (reduceMotion) {
+        tossMotionRef.current?.cancel();
         die.style.transform = target;
         die.style.rotate = 'none';
       } else {
         const settle = die.animate([
           { transform: currentTransform, rotate: currentRotate },
           { transform: target, rotate: 'none' }
-        ], { duration: 320, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+        ], { duration: 380, easing: 'cubic-bezier(0.22, 1.25, 0.36, 1)' });
+        // Land with a small thud.
+        const toss = tossRef.current;
+        if (toss) {
+          const lift = getComputedStyle(toss).translate;
+          tossMotionRef.current?.cancel();
+          tossMotionRef.current = toss.animate([
+            { translate: lift === 'none' ? '0 0' : lift, scale: '1' },
+            { translate: '0 0', scale: '1.1 0.9', offset: 0.45 },
+            { translate: '0 -4%', scale: '0.97 1.03', offset: 0.75 },
+            { translate: '0 0', scale: '1' },
+          ], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        }
         motionRef.current = settle;
         settle.onfinish = () => {
           die.style.transform = target;
@@ -125,10 +148,10 @@ export const Dice3D: React.FC<Dice3DProps> = ({ value, isRolling, onClick, size 
     wasRollingRef.current = isRolling;
   }, [isRolling, value]);
 
-  useEffect(() => () => motionRef.current?.cancel(), []);
+  useEffect(() => () => { motionRef.current?.cancel(); tossMotionRef.current?.cancel(); }, []);
 
   return (
-    <div className="dice-container" style={{ margin: `${size * 0.15}px`, perspective: `${size * 10}px` }}>
+    <div ref={tossRef} className="dice-container" style={{ margin: `${size * 0.15}px`, perspective: `${size * 10}px` }}>
       <div
         ref={dieRef}
         className={`dice-3d ${isRolling ? 'dice-rolling' : ''}`}

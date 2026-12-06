@@ -3417,3 +3417,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .turn-countdown__fill { transition: none; }
   .turn-countdown.is-urgent.is-mine .turn-countdown__value { animation: none; }
 }
+
+/* Shared: the ring that spreads out where a piece lands. */
+@keyframes token-land-ripple {
+  from { opacity: .95; transform: scale(.9); }
+  to { opacity: 0; transform: scale(1.9); }
+}

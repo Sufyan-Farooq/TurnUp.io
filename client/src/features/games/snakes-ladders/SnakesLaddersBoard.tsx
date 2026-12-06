@@ -38,7 +38,7 @@ export const SnakesLaddersBoard: React.FC<SnakesLaddersBoardProps> = ({ gameStat
   const lastRoll = gameState.gameSpecificState.lastRoll || 0;
 
   const [visualPositions, setVisualPositions] = React.useState<Record<string, number>>(positions);
-  const [motionStates, setMotionStates] = React.useState<Record<string, 'hopping' | 'sliding' | 'idle'>>({});
+  const [motionStates, setMotionStates] = React.useState<Record<string, 'hopping' | 'sliding' | 'landed' | 'idle'>>({});
   const prevPositionsRef = React.useRef<Record<string, number>>(positions);
   const playerTimeoutsRef = React.useRef<Map<string, ReturnType<typeof setTimeout>[]>>(new Map());
   const visualPositionsRef = React.useRef<Record<string, number>>(positions);
@@ -112,17 +112,25 @@ export const SnakesLaddersBoard: React.FC<SnakesLaddersBoardProps> = ({ gameStat
 
           const finishT = setTimeout(() => {
             setVisualPositions(cur => ({ ...cur, [pId]: result.finalSquare }));
-            setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
-            playerTimeoutsRef.current.delete(pId);
+            setMotionStates(cur => ({ ...cur, [pId]: 'landed' }));
           }, stepsEnd + 280 + 650);
           playerTimeouts.push(finishT);
+          const settleT = setTimeout(() => {
+            setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
+            playerTimeoutsRef.current.delete(pId);
+          }, stepsEnd + 280 + 650 + 420);
+          playerTimeouts.push(settleT);
         } else {
           const endT = setTimeout(() => {
             setVisualPositions(cur => ({ ...cur, [pId]: result.finalSquare }));
-            setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
-            playerTimeoutsRef.current.delete(pId);
+            setMotionStates(cur => ({ ...cur, [pId]: 'landed' }));
           }, stepsEnd + 40);
           playerTimeouts.push(endT);
+          const settleT = setTimeout(() => {
+            setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
+            playerTimeoutsRef.current.delete(pId);
+          }, stepsEnd + 460);
+          playerTimeouts.push(settleT);
         }
 
         playerTimeoutsRef.current.set(pId, playerTimeouts);
@@ -420,7 +428,7 @@ export const SnakesLaddersBoard: React.FC<SnakesLaddersBoardProps> = ({ gameStat
           const customColor = playerObj?.color?.match(/#(?:[0-9a-fA-F]{3}){1,2}\b/)?.[0] || TOKEN_COLORS[idx % TOKEN_COLORS.length];
 
           const motion = motionStates[pId] || 'idle';
-          const motionClass = motion === 'hopping' ? 'is-hopping' : motion === 'sliding' ? 'is-sliding' : '';
+          const motionClass = motion === 'hopping' ? `is-hopping hop-${pos % 2}` : motion === 'sliding' ? 'is-sliding' : motion === 'landed' ? 'is-landed' : '';
 
           return (
             <div

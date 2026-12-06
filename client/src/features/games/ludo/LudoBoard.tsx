@@ -187,7 +187,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({ gameState, room, currentUs
   // --- Visual Animated Token Positions & Stepping Motion ---
   const tokens = gameState.gameSpecificState.tokens || EMPTY_TOKENS;
   const [visualTokens, setVisualTokens] = React.useState<Record<string, number[]>>(tokens);
-  const [motionStates, setMotionStates] = React.useState<Record<string, 'hopping' | 'launching' | 'retreating' | 'idle'>>({});
+  const [motionStates, setMotionStates] = React.useState<Record<string, 'hopping' | 'launching' | 'retreating' | 'landed' | 'idle'>>({});
   const prevTokensRef = React.useRef<Record<string, number[]>>(tokens);
   const tokenTimeoutsRef = React.useRef<Map<string, ReturnType<typeof setTimeout>[]>>(new Map());
   const visualTokensRef = React.useRef<Record<string, number[]>>(tokens);
@@ -287,10 +287,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({ gameState, room, currentUs
                 pTokens[tIdx] = result.finalPos;
                 return { ...cur, [pId]: pTokens };
               });
-              setMotionStates(cur => ({ ...cur, [tokenKey]: 'idle' }));
-              tokenTimeoutsRef.current.delete(tokenKey);
+              setMotionStates(cur => ({ ...cur, [tokenKey]: 'landed' }));
             }, stepsEnd + 40);
             currentTokenTimeouts.push(endT);
+            const settleT = setTimeout(() => {
+              setMotionStates(cur => ({ ...cur, [tokenKey]: 'idle' }));
+              tokenTimeoutsRef.current.delete(tokenKey);
+            }, stepsEnd + 460);
+            currentTokenTimeouts.push(settleT);
           } else {
             setVisualTokens(cur => {
               const pTokens = [...(cur[pId] || tokenPositions)];
@@ -467,11 +471,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({ gameState, room, currentUs
             const isInteractive = isMyTurn
               && (gameState.subState === 'WAITING_FOR_TOKEN_MOVE')
               && (pId === currentUserId)
-              && motion === 'idle'
+              && (motion === 'idle' || motion === 'landed')
               && pos === authoritativePos
               && isTokenMoveValid(trackLength, playerIdx, authoritativePos, gameState.gameSpecificState.lastRoll);
             const colorName = getLudoColorName(playerIdx, is6 ? 6 : 4);
-            const motionClass = motion === 'hopping' ? 'is-hopping' : motion === 'launching' ? 'is-launching' : motion === 'retreating' ? 'is-retreating' : '';
+            const motionClass = motion === 'hopping' ? `is-hopping hop-${Math.abs(pos) % 2}` : motion === 'launching' ? 'is-launching' : motion === 'retreating' ? 'is-retreating' : motion === 'landed' ? 'is-landed' : '';
 
             return (
               <div

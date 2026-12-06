@@ -28,25 +28,28 @@ export const DiceDisplay: React.FC<DiceDisplayProps> = ({ value, fallbackValue =
       motionRef.current?.cancel();
       die.style.rotate = 'none';
       if (!reduceMotion) {
-        motionRef.current = die.animate(
-          [{ rotate: '-12deg', transform: 'scale(1.05)' }, { rotate: '12deg', transform: 'scale(0.95)' }],
-          { duration: 220, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' }
-        );
+        // A loose toss: each die starts at a different point so the pair never moves in lockstep.
+        motionRef.current = die.animate([
+          { rotate: '0deg', translate: '0 0', scale: '1' },
+          { rotate: '-26deg', translate: '0 -16%', scale: '1.06', offset: 0.3 },
+          { rotate: '20deg', translate: '0 -6%', scale: '0.97', offset: 0.65 },
+          { rotate: '0deg', translate: '0 0', scale: '1' },
+        ], { duration: 380, iterations: Infinity, easing: 'ease-in-out', iterationStart: Math.random() });
       }
     } else if (!rolling && wasRollingRef.current) {
-      const angle = getComputedStyle(die).rotate;
+      const style = getComputedStyle(die);
+      const from = { rotate: style.rotate, translate: style.translate, scale: style.scale };
       motionRef.current?.cancel();
-      die.style.rotate = angle;
-      if (reduceMotion) {
-        die.style.rotate = 'none';
-      } else {
-        const settle = die.animate([{ rotate: angle }, { rotate: 'none' }],
-          { duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+      if (!reduceMotion) {
+        // Land with a small thud: squash, rebound, settle.
+        const settle = die.animate([
+          from,
+          { rotate: '-5deg', translate: '0 0', scale: '1.1 0.9', offset: 0.4 },
+          { rotate: '3deg', translate: '0 -3%', scale: '0.97 1.03', offset: 0.72 },
+          { rotate: '0deg', translate: '0 0', scale: '1' },
+        ], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
         motionRef.current = settle;
-        settle.onfinish = () => {
-          die.style.rotate = 'none';
-          motionRef.current = null;
-        };
+        settle.onfinish = () => { motionRef.current = null; };
       }
     }
     wasRollingRef.current = rolling;
@@ -98,7 +101,9 @@ export function useRollAnimation(
   onRollDice: () => void,
   revision: number,
   finalRoll: [number, number] | undefined,
-  durationMs = 720
+  durationMs = 720,
+  /** receivedAt of an update in which someone else rolled; 0 when none. */
+  remoteRollAt = 0
 ) {
   const [isRolling, setIsRolling] = useState(false);
   const [diceValues, setDiceValues] = useState<[number, number]>(
@@ -109,6 +114,8 @@ export function useRollAnimation(
   const startedAtRef = useRef(0);
   const startedRevisionRef = useRef(revision);
   const onRollDiceRef = useRef(onRollDice);
+  /** When the dice will show their result; pawns wait for it. */
+  const revealAtRef = useRef(0);
   const finalDie1 = finalRoll?.[0];
   const finalDie2 = finalRoll?.[1];
 
@@ -144,6 +151,7 @@ export function useRollAnimation(
     if (!rollingRef.current || revision <= startedRevisionRef.current || !finalDie1 || !finalDie2) return;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     const remaining = Math.max(0, durationMs - (Date.now() - startedAtRef.current));
+    revealAtRef.current = Date.now() + remaining;
     timeoutRef.current = setTimeout(() => {
       setDiceValues([finalDie1, finalDie2]);
       setIsRolling(false);
@@ -151,6 +159,26 @@ export function useRollAnimation(
       timeoutRef.current = null;
     }, remaining);
   }, [revision, finalDie1, finalDie2, durationMs]);
+
+  // Watch other players' rolls tumble for the same readable moment.
+  useEffect(() => {
+    if (!remoteRollAt || rollingRef.current || !finalDie1 || !finalDie2) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDiceValues([finalDie1, finalDie2]);
+      return;
+    }
+    rollingRef.current = true;
+    setIsRolling(true);
+    revealAtRef.current = Date.now() + durationMs;
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => {
+      setDiceValues([finalDie1, finalDie2]);
+      setIsRolling(false);
+      rollingRef.current = false;
+      timeoutRef.current = null;
+    }, durationMs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteRollAt]);
 
   const triggerRoll = useCallback(() => {
     // A ref closes the same-render double-click window before React commits.
@@ -168,7 +196,7 @@ export function useRollAnimation(
     }, 5000);
   }, [revision]);
 
-  return { isRolling, diceValues, triggerRoll };
+  return { isRolling, diceValues, triggerRoll, revealAtRef };
 }
 
 export default DiceDisplay;

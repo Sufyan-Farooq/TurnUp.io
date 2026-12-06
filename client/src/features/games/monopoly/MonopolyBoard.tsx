@@ -89,7 +89,10 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   const cashDeltas = useCashDeltas(cashByPlayer);
   const [hoveredPlayerId, setHoveredPlayerId] = useState<string | null>(null);
   const lastRoll = gameState.gameSpecificState?.lastRoll;
-  const { isRolling, diceValues, triggerRoll } = useRollAnimation(onRollDice, gameState.historyLength ?? 0, lastRoll);
+  // Someone else's roll (a bot or another player) tumbles the dice too.
+  const remoteRollAt = eventUpdate?.events?.some(event => event.type === 'DICE_ROLLED' && event.playerId !== currentUserId)
+    ? eventUpdate.receivedAt : 0;
+  const { isRolling, diceValues, triggerRoll, revealAtRef } = useRollAnimation(onRollDice, gameState.historyLength ?? 0, lastRoll, 720, remoteRollAt);
 
   const properties = gameState.gameSpecificState?.properties || EMPTY_PROPERTIES;
   const positions = gameState.gameSpecificState?.positions || EMPTY_POSITIONS;
@@ -105,7 +108,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
   const activePlayerName = activePlayer ? activePlayer.name : 'Unknown';
 
   const [visualPositions, setVisualPositions] = useState<Record<string, number>>(positions);
-  const [motionStates, setMotionStates] = useState<Record<string, 'hopping' | 'sliding' | 'idle'>>({});
+  const [motionStates, setMotionStates] = useState<Record<string, 'hopping' | 'sliding' | 'landed' | 'idle'>>({});
   const prevPositionsRef = useRef<Record<string, number>>(positions);
   const playerTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>[]>>(new Map());
   const visualPositionsRef = useRef<Record<string, number>>(positions);
@@ -158,32 +161,41 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
 
         const result = getMonopolyStepPath(effectiveFrom, toPos, !!inJail[pId]);
         const stepInterval = 170;
+        // Pawns wait for the dice to land before they start walking.
+        const startDelay = Math.max(0, revealAtRef.current - Date.now());
         const playerTimeouts: ReturnType<typeof setTimeout>[] = [];
 
         if (result.isDirectTeleport) {
-          setMotionStates(cur => ({ ...cur, [pId]: 'sliding' }));
-          setVisualPositions(cur => ({ ...cur, [pId]: result.finalSpace }));
+          const startT = setTimeout(() => {
+            setMotionStates(cur => ({ ...cur, [pId]: 'sliding' }));
+            setVisualPositions(cur => ({ ...cur, [pId]: result.finalSpace }));
+          }, startDelay);
+          playerTimeouts.push(startT);
           const t = setTimeout(() => {
             setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
             playerTimeoutsRef.current.delete(pId);
-          }, 550);
+          }, startDelay + 550);
           playerTimeouts.push(t);
         } else {
           result.steps.forEach((step, idx) => {
             const t = setTimeout(() => {
               setVisualPositions(cur => ({ ...cur, [pId]: step }));
               setMotionStates(cur => ({ ...cur, [pId]: 'hopping' }));
-            }, idx * stepInterval);
+            }, startDelay + idx * stepInterval);
             playerTimeouts.push(t);
           });
 
-          const stepsEnd = result.steps.length * stepInterval;
+          const stepsEnd = startDelay + result.steps.length * stepInterval;
           const endT = setTimeout(() => {
             setVisualPositions(cur => ({ ...cur, [pId]: result.finalSpace }));
-            setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
-            playerTimeoutsRef.current.delete(pId);
+            setMotionStates(cur => ({ ...cur, [pId]: 'landed' }));
           }, stepsEnd + 40);
           playerTimeouts.push(endT);
+          const settleT = setTimeout(() => {
+            setMotionStates(cur => ({ ...cur, [pId]: 'idle' }));
+            playerTimeoutsRef.current.delete(pId);
+          }, stepsEnd + 460);
+          playerTimeouts.push(settleT);
         }
 
         playerTimeoutsRef.current.set(pId, playerTimeouts);
@@ -647,7 +659,7 @@ export const MonopolyBoard: React.FC<MonopolyBoardProps> = ({
         const tokenProperties = isHovered ? { '--token-color': customColor || 'var(--gold)' } as React.CSSProperties : {};
 
         const motion = motionStates[pId] || 'idle';
-        const motionClass = motion === 'hopping' ? 'is-hopping' : motion === 'sliding' ? 'is-sliding' : '';
+        const motionClass = motion === 'hopping' ? `is-hopping hop-${pos % 2}` : motion === 'sliding' ? 'is-sliding' : motion === 'landed' ? 'is-landed' : '';
 
         return (
           <div

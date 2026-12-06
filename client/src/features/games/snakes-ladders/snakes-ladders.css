@@ -153,7 +153,7 @@
 }
 
 .sl-board-grid .player-token.is-hopping {
-  transform: translateY(-12px) scale(1.18);
+  transform: scale(1.12);
   box-shadow: 0 16px 24px rgba(4, 2, 8, 0.5), inset 0 2px 3px rgba(255, 255, 255, 0.45);
   z-index: 50 !important;
 }
@@ -292,4 +292,19 @@
 
   .sl-board-grid .player-token.is-active-player,
   .sl-action-bar__waiting-dot { animation: none; }
+}
+
+/* One hop per square (centring uses `translate`, so the hop uses transform). */
+.sl-board-grid .player-token.is-hopping.hop-0 { animation: sl-hop-a 170ms cubic-bezier(.3, 0, .4, 1); }
+.sl-board-grid .player-token.is-hopping.hop-1 { animation: sl-hop-b 170ms cubic-bezier(.3, 0, .4, 1); }
+@keyframes sl-hop-a { 0%, 100% { transform: translateY(0) scale(1.12); } 45% { transform: translateY(-60%) scale(1.16); } }
+@keyframes sl-hop-b { 0%, 100% { transform: translateY(0) scale(1.12); } 45% { transform: translateY(-60%) scale(1.16); } }
+.sl-board-grid .player-token.is-landed::after {
+  content: ''; position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
+  border: 2px solid rgba(255, 244, 220, .9);
+  animation: token-land-ripple 420ms cubic-bezier(.2, .8, .2, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-board-grid .player-token.is-hopping.hop-0, .sl-board-grid .player-token.is-hopping.hop-1,
+  .sl-board-grid .player-token.is-landed::after { animation: none; }
 }
